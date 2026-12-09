@@ -1,5 +1,6 @@
 // journal.js — journal des combats : TOUTES les invocations, gardées pour toujours.
 // Les decks ne sont pas stockés : ils se déduisent du journal (propriétaire d'origine + dernier combat gagné de chaque carte).
+// Tirage libre (kind: 'free') : tirage au sort perso avec filtres, sans effet sur les decks ni sur les combats ; il s'écrit ici pour garder l'historique.
 // Rien n'est jamais supprimé : « annuler » marque l'entrée « void », on peut la rétablir.
 // Sauvegarde : navigateur (localStorage) + base en ligne de l'artefact quand elle est disponible (window.claude.use('db')).
 // Chaque modification est écrite immédiatement, relue pour vérification, doublée dans une copie de secours, fusionnée avec ce qu'un autre onglet a pu écrire,
@@ -10,7 +11,7 @@ const uid = () => Date.now().toString(36) + '-' + Math.random().toString(36).sli
 export const STATUSES = ['pending', 'won', 'lost', 'void'];
 const valid = (e) => e && typeof e.id === 'string' && /^[A-Za-z0-9_.~:@+-]{1,120}$/.test(e.id) && Number.isFinite(e.ts) && Number.isInteger(e.cardId)
   && typeof e.playerId === 'string' && STATUSES.includes(e.status);
-const clean = (e) => ({ id: e.id, ts: e.ts, session: e.session ?? e.ts, playerId: e.playerId, cardId: e.cardId, from: e.from ?? null, status: e.status, upd: e.upd ?? e.ts, ...(e.kind === 'manual' ? { kind: 'manual' } : {}), ...(e.note ? { note: String(e.note).slice(0, 200) } : {}) });
+const clean = (e) => ({ id: e.id, ts: e.ts, session: e.session ?? e.ts, playerId: e.playerId, cardId: e.cardId, from: e.from ?? null, status: e.kind === 'free' && e.status !== 'void' ? 'lost' : e.status, upd: e.upd ?? e.ts, ...(e.kind === 'manual' || e.kind === 'free' ? { kind: e.kind } : {}), ...(e.note ? { note: String(e.note).slice(0, 200) } : {}) });
 
 export function createJournal({ cards, store, claudeApi, asOf = 0 }) {
   const origin = new Map(cards.map((c) => [c.id, c.owner]));
@@ -75,17 +76,17 @@ export function createJournal({ cards, store, claudeApi, asOf = 0 }) {
   function sorted(dir = -1) { return [...log.values()].sort((a, b) => dir * (a.ts - b.ts) || dir * a.id.localeCompare(b.id)); }
   function ownerMap() { // décks déduits du journal
     const m = new Map(origin);
-    for (const e of sorted(1)) if (e.status === 'won' && !archived(e) && m.has(e.cardId)) m.set(e.cardId, e.playerId);
+    for (const e of sorted(1)) if (e.status === 'won' && e.kind !== 'free' && !archived(e) && m.has(e.cardId)) m.set(e.cardId, e.playerId);
     return m;
   }
-  const pendingIds = () => new Set([...log.values()].filter((e) => e.status === 'pending' && !archived(e)).map((e) => e.cardId));
-  const pendingCount = () => [...log.values()].filter((e) => e.status === 'pending' && !archived(e)).length;
+  const pendingIds = () => new Set([...log.values()].filter((e) => e.status === 'pending' && e.kind !== 'free' && !archived(e)).map((e) => e.cardId));
+  const pendingCount = () => [...log.values()].filter((e) => e.status === 'pending' && e.kind !== 'free' && !archived(e)).length;
   function currentSession() { // session en cours : celle du dernier tirage tant qu'il date de moins de 4 h
     if (session && Date.now() - session.ts <= GAP) return session.id;
     const last = sorted(-1)[0];
     return last && Date.now() - last.ts <= GAP ? last.session : null;
   }
-  const current = () => { const s = currentSession(); return s == null ? [] : sorted(-1).filter((e) => e.session === s && e.status !== 'void' && !archived(e) && e.kind !== 'manual'); } // la barre du bas = invocations seulement;
+  const current = () => { const s = currentSession(); return s == null ? [] : sorted(-1).filter((e) => e.session === s && e.status !== 'void' && !archived(e) && e.kind !== 'manual' && e.kind !== 'free'); } // la barre du bas = invocations seulement (ni tri manuel, ni tirage libre)
 
   // ── Écriture ───────────────────────────────────────────────────────────────────────────────
   function touchSession(ts) {
@@ -99,7 +100,8 @@ export function createJournal({ cards, store, claudeApi, asOf = 0 }) {
     if (notify) emit();
   }
   function add({ cardId, playerId, status = 'pending', ts = Date.now(), from, note, kind }) {
-    const e = clean({ id: uid(), ts, session: touchSession(ts), playerId, cardId, from: from ?? ownerMap().get(cardId), status, upd: Date.now(), note, kind });
+    if (kind === 'free') status = 'lost'; // garde-fou : un tirage libre ne peut ni gagner une carte ni la bloquer « sur la table »
+    const e = clean({ id: uid(), ts, session: kind === 'free' ? ts : touchSession(ts), playerId, cardId, from: from ?? ownerMap().get(cardId), status, upd: Date.now(), note, kind });
     put(e); return e;
   }
   // Tri manuel : « cette carte va à ce joueur », sans tirage ni combat. S'écrit dans le journal (kind: manual) et se défait comme le reste.
@@ -110,10 +112,11 @@ export function createJournal({ cards, store, claudeApi, asOf = 0 }) {
   }
   function setStatus(id, status) {
     const e = log.get(id); if (!e || !STATUSES.includes(status) || e.status === status) return e;
+    if (e.kind === 'free' && status !== 'void' && status !== 'lost') return e; // un tirage libre ne change jamais de deck
     const n = { ...e, status, upd: Math.max(Date.now(), e.upd + 1) }; put(n); return n;
   }
   function newSession() { const ts = Date.now(); session = { id: ts, ts }; store.set('iz.session', session); emit(); }
-  function voidAll() { const now = Date.now(); let k = 0; for (const e of log.values()) if (e.status !== 'void' && !archived(e)) { log.set(e.id, { ...e, status: 'void', upd: Math.max(now, e.upd + 1), note: e.note || 'décks réinitialisés' }); pushRemote(log.get(e.id)); k++; } saveLocal(); emit(); return k; }
+  function voidAll() { const now = Date.now(); let k = 0; for (const e of log.values()) if (e.status !== 'void' && e.kind !== 'free' && !archived(e)) { log.set(e.id, { ...e, status: 'void', upd: Math.max(now, e.upd + 1), note: e.note || 'décks réinitialisés' }); pushRemote(log.get(e.id)); k++; } saveLocal(); emit(); return k; }
 
   // ── Sauvegarde manuelle ────────────────────────────────────────────────────────────────────
   const exportJSON = () => JSON.stringify({ app: 'invocation-z', v: 1, exportedAt: new Date().toISOString(), entries: sorted(1) }, null, 1);

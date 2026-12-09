@@ -3,6 +3,7 @@ import { PROFILES, randomInt, rand01, position, velocity, vmaxFor, buildPool, bu
 import { loadData } from './data.js';
 import { createShenron, scheduleShenronSfx, SHN } from './shenron.js';
 import { createJournal } from './journal.js';
+import { SAGAS, pvOf, sanitize, eligible, drawable, describe } from './modes.js';
 
 const $ = (s) => document.querySelector(s);
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
@@ -315,6 +316,19 @@ function drawFx(dt) {
 /* ───────────────────────── État, joueurs, pool, ruban au repos ───────────────────────── */
 let state = 'idle'; // idle | run | reveal
 let player = null, pool = CARDS;
+// Mode : « normal » = invocations qui gagnent des cartes ; « libre » = tirages au sort perso avec filtres, sans aucun transfert.
+let mode = 'normal', lastFreeId = null;
+let free = sanitize(store.get('iz.free', null), PLAYERS, CARDS); // filtres du tirage libre (gardés d'une visite à l'autre ; le mode, lui, repart en normal)
+const saveFree = () => store.set('iz.free', free);
+const poolFree = () => drawable(CARDS, free);
+const vpool = () => (pool.length ? pool : CARDS); // jamais vide : sert à l'affichage du ruban
+const accentOf = () => (mode === 'libre' ? '#5CE1E6' : player ? player.color : '#FFD24A');
+const freeNote = () => describe(free, PLAYERS);
+function setOdds() {
+  oddsEl.textContent = mode !== 'libre' ? (player ? `1 chance sur ${pool.length}` : 'Choisis qui invoque')
+    : pool.length ? `🎲 ${free.noRepeat ? 'sans remise · ' : ''}1 chance sur ${pool.length}`
+    : eligible(CARDS, free).length ? 'Toutes les cartes sont sorties : touche 🎲 pour les remettre' : 'Aucune carte avec ces filtres : touche 🎲';
+}
 let idle = [], idlePos = 300, run = null;
 function makeIdle(poolCards, visible = []) {
   const arr = buildStrip(poolCards, { id: -1 }, -100, 600, []);
@@ -353,6 +367,7 @@ function updateDeckCounts() {
 
 // Les cartes visibles qui ne sont plus tirables se figent puis se désintègrent
 function purgeIdle(test) {
+  if (!pool.length) return 0;
   let hit = 0;
   for (const [k, el] of live) if (idle[k] && test(idle[k])) { el.classList.add('dust'); hit++; }
   setTimeout(() => {
@@ -364,19 +379,19 @@ function purgeIdle(test) {
 
 function refreshPool() {
   updateDeckCounts();
-  if (!player) return;
+  if (mode !== 'libre' && !player) return;
   const before = pool.length;
-  pool = poolFor(player.id);
+  pool = mode === 'libre' ? poolFree() : poolFor(player.id);
   animateNumber(countEl, before, pool.length, 500);
   if (state === 'idle') {
-    oddsEl.textContent = `1 chance sur ${pool.length}`;
+    setOdds(); if (mode === 'libre') goBtn.disabled = !pool.length;
     const inPool = new Set(pool.map((c) => c.id));
     purgeIdle((c) => !inPool.has(c.id));
   }
 }
 
 function selectPlayer(p) {
-  if (state !== 'idle' || (player && player.id === p.id)) return;
+  if (mode === 'libre' || state !== 'idle' || (player && player.id === p.id)) return;
   audio.unlock(); audio.pick(p.stars);
   const before = pool.length;
   player = p; pool = poolFor(p.id);
@@ -384,7 +399,7 @@ function selectPlayer(p) {
   chipBtns.forEach((b) => b.classList.toggle('on', b.dataset.id === p.id));
   if (purgeIdle((c) => c.owner === p.id)) audio.filter();
   animateNumber(countEl, before, pool.length, 600);
-  oddsEl.textContent = `1 chance sur ${pool.length}`;
+  setOdds();
   toast(`Les ${CARDS.filter((c) => c.owner === p.id).length} cartes de ${p.name} sont retirées du tirage`);
   goBtn.disabled = false;
   preload(pool.slice(0, 0).concat(Array.from({ length: 40 }, () => pool[randomInt(pool.length)])));
@@ -395,6 +410,20 @@ const STATUS = { pending: ['⚔', 'Combat à jouer'], won: ['✔', 'Gagné'], lo
 const histHint = $('#histHint');
 function renderHistory() {
   histEl.innerHTML = '';
+  if (mode === 'libre') { // tirages libres récents : aucune carte ne change de deck
+    const rows = journal.entries(-1).filter((e) => e.kind === 'free' && e.status !== 'void').slice(0, 30);
+    rows.forEach((e) => {
+      const c = byId.get(e.cardId); if (!c) return;
+      const b = document.createElement('button'); b.type = 'button'; b.className = 'h free'; b.title = `${c.name} · carte de ${playerOf(c.owner).name}`; b.setAttribute('aria-label', b.title);
+      b.style.setProperty('--oc', colorOf(c.owner)); b.style.setProperty('--h', c.hue);
+      b.innerHTML = `${c.img ? `<img src="${esc(c.img)}" alt="">` : `<div class="face">${c.id}</div>`}<i class="st">🎲</i>`;
+      b.addEventListener('click', () => toast(`${c.name} · carte de ${playerOf(c.owner).name}`));
+      histEl.appendChild(b);
+    });
+    histHint.textContent = rows.length ? `🎲 ${rows.length} tirage${rows.length > 1 ? 's' : ''} libre${rows.length > 1 ? 's' : ''} · aucune carte ne change de deck` : '🎲 Tirage libre : aucune carte ne change de deck';
+    const bd = $('#logBadge'), pc = journal.pendingCount(); bd.hidden = !pc; bd.textContent = pc;
+    return;
+  }
   history.slice(0, 30).forEach((h) => {
     const c = byId.get(h.cardId); if (!c) return;
     const b = document.createElement('button'); b.type = 'button'; b.className = 'h ' + h.status;
@@ -411,7 +440,7 @@ function renderHistory() {
 
 const duel = $('#duel'), duelCard = $('#duelCard'), duelWin = $('#duelWin'), duelLose = $('#duelLose'), duelReset = $('#duelReset');
 let duelEntry = null, duelOpener = null;
-const modalOpen = () => !jEl.hidden || !duel.hidden;
+const modalOpen = () => !jEl.hidden || !duel.hidden || !mEl.hidden;
 const syncModal = () => document.body.classList.toggle('pausebg', modalOpen());
 function openDuel(h) {
   if (state !== 'idle') return;
@@ -462,7 +491,7 @@ function renderJournal() {
   if (jEl.hidden) return;
   const n0 = {}, n1 = {}; for (const c of CARDS) { n0[originOf(c.id)] = (n0[originOf(c.id)] || 0) + 1; n1[c.owner] = (n1[c.owner] || 0) + 1; }
   jDecks.innerHTML = PLAYERS.map((p) => { const d = (n1[p.id] || 0) - (n0[p.id] || 0); return `<div class="jd" style="--c:${p.color}"><b>${esc(p.name)}</b><span class="jn">${n1[p.id] || 0}</span><small>${d ? (d > 0 ? '+' : '') + d + ' vs départ' : 'inchangé'}</small></div>`; }).join('');
-  const all = journal.entries(-1), q = J.q.trim().toLowerCase();
+  const all = journal.entries(-1).filter((e) => e.kind !== 'free'), q = J.q.trim().toLowerCase();
   const matchF = (e) => (J.filter === 'all' ? e.status !== 'void' : J.filter === 'manual' ? e.kind === 'manual' && e.status !== 'void' : e.status === J.filter);
   const rows = all.filter((e) => matchF(e) && (!q || (byId.get(e.cardId)?.name || '').toLowerCase().includes(q)));
   $('#jFilter').querySelectorAll('button').forEach((b) => { b.setAttribute('aria-pressed', String(b.dataset.f === J.filter)); const k = b.dataset.f === 'all' ? all.filter((e) => e.status !== 'void').length : b.dataset.f === 'manual' ? all.filter((e) => e.kind === 'manual' && e.status !== 'void').length : all.filter((e) => e.status === b.dataset.f).length; b.querySelector('i').textContent = k; });
@@ -490,8 +519,8 @@ function renderJournal() {
     : `💾 Sauvegardé dans ce navigateur (${info.count} ligne${info.count > 1 ? 's' : ''})${when}${lock}`;
   jMode.dataset.m = !info.saveOk || !info.storage ? 'warn' : info.mode;
   if (J.tab === 'tri') renderSorter();
+  if (J.tab === 'libre') renderFreeLog();
 }
-const pvOf = (c) => +String(c.hp || 0).replace(/[\s\u00a0]/g, '') || 0;
 function renderSorter() {
   const cnt = {}; for (const c of CARDS) cnt[c.owner] = (cnt[c.owner] || 0) + 1;
   $('#sOwner').innerHTML = `<button type="button" data-o="all" aria-pressed="${S_.owner === 'all'}">Toutes <i>${CARDS.length}</i></button>` + PLAYERS.map((p) => `<button type="button" data-o="${esc(p.id)}" aria-pressed="${S_.owner === p.id}" style="--c:${p.color}">${esc(p.name)} <i>${cnt[p.id] || 0}</i></button>`).join('');
@@ -512,7 +541,7 @@ function renderSorter() {
 function showTab(tab) {
   J.tab = tab;
   document.querySelectorAll('.jtabs button').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.tab === tab)));
-  $('#jPaneCombats').hidden = tab !== 'combats'; $('#jPaneTri').hidden = tab !== 'tri';
+  $('#jPaneCombats').hidden = tab !== 'combats'; $('#jPaneTri').hidden = tab !== 'tri'; $('#jPaneLibre').hidden = tab !== 'libre';
   renderJournal();
 }
 function openJournal() {
@@ -587,11 +616,12 @@ const INTRO_SECONDS = { eclair: 0, rapide: 3.2, spectacle: 5, epique: 5 };
 let intro = null;
 
 function invoke() {
-  if (state !== 'idle' || !player) return;
+  if (state !== 'idle') return;
+  if (mode === 'libre') { if (!pool.length) { openModes(); return; } } else if (!player) return;
   audio.unlock();
   const P = PROFILES[settings.profile];
   const winner = pool[randomInt(pool.length)]; // le résultat est tiré AVANT toute animation
-  store.set('iz.pending', { cardId: winner.id, playerId: player.id, ts: Date.now() });
+  store.set('iz.pending', mode === 'libre' ? { free: true, note: freeNote(), cardId: winner.id, ts: Date.now() } : { cardId: winner.id, playerId: player.id, ts: Date.now() });
   const f = (randomInt(2) ? 1 : -1) * (0.2 + 0.14 * rand01());
   const b = Math.floor(idlePos), frac = idlePos - b;
   const T = 4 + P.travel;
@@ -722,7 +752,10 @@ function reveal() {
   audio.thud(); vibrate([40, 30, 80]);
   const rect = el ? el.getBoundingClientRect() : { left: innerWidth / 2 - cardW / 2, top: innerHeight / 2 - cardH / 2, width: cardW, height: cardH };
   const col = colorOf(w.owner), who = playerOf(w.owner);
-  journal.add({ cardId: w.id, playerId: player.id }); // en attente jusqu'au résultat du combat ; le journal met à jour le tirage
+  if (mode === 'libre') { // tirage libre : on garde l'historique, la carte ne change PAS de deck
+    if (free.noRepeat && !free.used.includes(w.id)) { free.used.push(w.id); saveFree(); }
+    lastFreeId = journal.add({ cardId: w.id, playerId: 'LIBRE', kind: 'free', note: freeNote() }).id;
+  } else journal.add({ cardId: w.id, playerId: player.id }); // en attente jusqu'au résultat du combat ; le journal met à jour le tirage
   store.set('iz.pending', null);
   const go = () => {
     vignette.style.opacity = 0; streaksEl.style.opacity = 0; stripEl.style.filter = 'none'; machine.style.transform = '';
@@ -734,7 +767,7 @@ function reveal() {
     const dx = rect.left + rect.width / 2 - cx, dy = rect.top + rect.height / 2 - cy;
     heroWrap.firstChild.animate([{ transform: `translate(${dx}px,${dy}px) scale(${rect.width / heroW})` }, { transform: 'translate(0,0) scale(1)' }],
       { duration: settings.calm ? 300 : 700, easing: 'cubic-bezier(.34,1.56,.64,1)' });
-    $('#bnName').textContent = w.name; $('#bnOwner').textContent = 'CARTE DE ' + who.name.toUpperCase();
+    $('#bnName').textContent = w.name; $('#bnOwner').textContent = (mode === 'libre' ? '🎲 TIRAGE LIBRE · ' : '') + 'CARTE DE ' + who.name.toUpperCase();
     banner.style.top = cy + heroH / 2 + 12 + 'px'; banner.style.setProperty('--oc', col);
     setTimeout(() => banner.classList.add('in'), settings.calm ? 100 : 400);
     if (el) el.classList.add('gone');
@@ -757,17 +790,22 @@ function reveal() {
 function backToIdle() {
   const inPool = new Set(pool.map((c) => c.id));
   const r = run, visible = r ? r.strip.slice(r.T - 4, r.T + 5).map((c) => (c && inPool.has(c.id) ? c : null)) : [];
-  idle = makeIdle(pool, visible); idlePos = 300; clearLive();
+  idle = makeIdle(vpool(), visible); idlePos = 300; clearLive();
   balls.forEach((b) => b.classList.remove('lit')); lockbox.classList.remove('on');
   ptrs.forEach((p) => (p.style.transform = '')); banner.classList.remove('in'); actions.classList.remove('in');
   overlay.hidden = true; heroWrap.innerHTML = ''; run = null; state = 'idle'; audio.musicDuck(false);
-  goBtn.classList.remove('busy'); goBtn.disabled = false; chipBtns.forEach((c) => (c.disabled = false));
-  oddsEl.textContent = `1 chance sur ${pool.length}`;
-  root.style.setProperty('--accent', player ? player.color : '#FFD24A');
+  goBtn.classList.remove('busy'); goBtn.disabled = mode === 'libre' && !pool.length; chipBtns.forEach((c) => (c.disabled = false));
+  setOdds(); renderFreeBar();
+  root.style.setProperty('--accent', accentOf());
 }
 $('#again').addEventListener('click', () => { audio.click(); backToIdle(); });
 $('#undo').addEventListener('click', () => {
-  audio.click(); if (history[0]) journal.setStatus(history[0].id, 'void'); backToIdle(); toast('Dernier tirage annulé (rétablissable dans le journal)');
+  audio.click();
+  if (mode === 'libre') { // annule le tirage libre (et remet la carte dans le lot si « sans remise »)
+    if (lastFreeId) { journal.setStatus(lastFreeId, 'void'); const e = journal.entries().find((x) => x.id === lastFreeId); if (e) { free.used = free.used.filter((id) => id !== e.cardId); saveFree(); } lastFreeId = null; }
+    refreshPool(); backToIdle(); toast('Tirage libre annulé (rétablissable dans le journal)'); return;
+  }
+  if (history[0]) journal.setStatus(history[0].id, 'void'); backToIdle(); toast('Dernier tirage annulé (rétablissable dans le journal)');
 });
 goBtn.addEventListener('click', invoke);
 
@@ -800,6 +838,7 @@ function syncSettings() {
 }
 addEventListener('keydown', (e) => {
   if (!jEl.hidden) { if (e.key === 'Escape') closeJournal(); return; }
+  if (!mEl.hidden) { if (e.key === 'Escape') closeModes(); return; }
   if (!duel.hidden) { if (e.key === 'Escape') closeDuel(); return; }
   if (state === 'intro') { if ([' ', 'Enter', 'Escape'].includes(e.key)) skipIntro(); e.preventDefault(); return; }
   if (e.target.closest && e.target.closest('button') && e.key === 'Enter') return;
@@ -809,6 +848,95 @@ addEventListener('keydown', (e) => {
   else if (e.key === 'Escape') panel.hidden = true;
 });
 
+
+/* ───────────────────────── Tirage libre : modes avec filtres, sans transfert de cartes ───────────────────────── */
+const mEl = $('#modes'), freeBar = $('#freeBar');
+const PRESETS = [
+  { label: '🌍 Toutes les cartes', f: { owners: [], sagas: [], sel: 'all' } },
+  ...SAGAS.map((g) => ({ label: `${g.icon} Saga ${g.name} · nous trois`, f: { owners: [], sagas: [g.id], sel: 'all' } })),
+  { label: '🏆 Les 10 plus fortes', f: { owners: [], sagas: [], sel: 'top', n: 10 } },
+  { label: '🪶 Les 10 plus faibles', f: { owners: [], sagas: [], sel: 'low', n: 10 } },
+];
+function renderFreeBar() {
+  if (mode !== 'libre') return;
+  $('#freeSum').textContent = `🎲 ${freeNote()} · ${pool.length} carte${pool.length > 1 ? 's' : ''}${free.noRepeat ? ' restante' + (pool.length > 1 ? 's' : '') : ''}`;
+}
+function setMode(m) {
+  if (state !== 'idle') return;
+  mode = m; document.body.classList.toggle('libre', m === 'libre');
+  chipsEl.hidden = m === 'libre'; freeBar.hidden = m !== 'libre';
+  const before = pool.length;
+  pool = m === 'libre' ? poolFree() : player ? poolFor(player.id) : CARDS;
+  idle = makeIdle(vpool()); idlePos = 300; clearLive();
+  animateNumber(countEl, before, pool.length, 500);
+  root.style.setProperty('--accent', accentOf());
+  goBtn.disabled = m === 'libre' ? !pool.length : !player;
+  $('#go .lbl').textContent = m === 'libre' ? 'TIRAGE' : 'INVOCATION'; $('#again').textContent = m === 'libre' ? 'Nouveau tirage' : 'Nouvelle invocation';
+  setOdds(); renderFreeBar(); renderHistory();
+  if (m === 'libre') toast('🎲 Tirage libre : aucune carte ne change de deck');
+  else if (!player) toast('Retour aux invocations : choisis qui invoque');
+}
+function afterFilterChange() { saveFree(); if (mode === 'libre') { refreshPool(); renderFreeBar(); } renderModes(); }
+function renderModes() {
+  const cnt = (fn) => CARDS.filter(fn).length, el = eligible(CARDS, free), left = drawable(CARDS, free);
+  $('#mPresets').innerHTML = PRESETS.map((p, i) => `<button type="button" data-p="${i}">${esc(p.label)}</button>`).join('');
+  $('#mOwners').innerHTML = `<button type="button" data-o="" aria-pressed="${!free.owners.length}">Tous</button>` + PLAYERS.map((p) => `<button type="button" data-o="${esc(p.id)}" aria-pressed="${free.owners.includes(p.id)}" style="--c:${p.color}">${esc(p.name)} <i>${cnt((c) => c.owner === p.id)}</i></button>`).join('');
+  $('#mSagas').innerHTML = `<button type="button" data-g="" aria-pressed="${!free.sagas.length}">Toutes</button>` + SAGAS.map((g) => `<button type="button" data-g="${g.id}" aria-pressed="${free.sagas.includes(g.id)}">${g.icon} ${esc(g.name)} <i>${cnt((c) => c.saga === g.id)}</i></button>`).join('');
+  $('#mSel').innerHTML = [['all', 'Toutes les cartes filtrées'], ['top', '🏆 Les plus fortes'], ['low', '🪶 Les plus faibles']].map(([k, l]) => `<button type="button" data-sel="${k}" aria-pressed="${free.sel === k}">${l}</button>`).join('');
+  const nIn = $('#mN'); if (document.activeElement !== nIn) nIn.value = free.n; nIn.disabled = free.sel === 'all';
+  $('#mNoRepeat').checked = free.noRepeat;
+  const done = el.filter((c) => free.used.includes(c.id)).length;
+  $('#mUsed').textContent = free.noRepeat ? `${done} carte${done > 1 ? 's' : ''} déjà sortie${done > 1 ? 's' : ''}` : '';
+  $('#mReset').hidden = !free.noRepeat || !free.used.length;
+  $('#mCount').textContent = !el.length ? 'Aucune carte avec ces filtres' : free.noRepeat ? `${left.length} carte${left.length > 1 ? 's' : ''} encore tirable${left.length > 1 ? 's' : ''} (sur ${el.length})` : `${el.length} carte${el.length > 1 ? 's' : ''} possible${el.length > 1 ? 's' : ''} · 1 chance sur ${el.length}`;
+  $('#mStart').disabled = !left.length;
+  const sorted = free.sel === 'all' ? [...el].sort((a, b) => a.id - b.id) : el;
+  $('#mCards').innerHTML = sorted.map((c) => `<div><i style="color:${colorOf(c.owner)}">●</i><b>${esc(c.name)}${free.noRepeat && free.used.includes(c.id) ? ' ✔' : ''}</b><small>${esc(c.hp || '')} PV</small></div>`).join('');
+}
+function openModes() {
+  if (state !== 'idle') return;
+  closeDuel(); audio.unlock(); audio.click();
+  mEl.hidden = false; document.body.classList.add('jopen'); syncModal(); renderModes(); $('#mClose').focus({ preventScroll: true });
+}
+function closeModes() { if (mEl.hidden) return; mEl.hidden = true; document.body.classList.remove('jopen'); syncModal(); $('#btn-free').focus({ preventScroll: true }); }
+$('#btn-free').addEventListener('click', openModes);
+$('#freeEdit').addEventListener('click', openModes);
+$('#freeQuit').addEventListener('click', () => { audio.click(); setMode('normal'); });
+$('#mClose').addEventListener('click', closeModes);
+mEl.addEventListener('click', (e) => { if (e.target === mEl) closeModes(); });
+$('#mPresets').addEventListener('click', (e) => {
+  const b = e.target.closest('button[data-p]'); if (!b) return;
+  Object.assign(free, { n: 10 }, PRESETS[+b.dataset.p].f); saveFree(); audio.click(); setMode('libre'); refreshPool(); renderFreeBar(); closeModes();
+});
+function toggleIn(list, v) { return list.includes(v) ? list.filter((x) => x !== v) : [...list, v]; }
+$('#mOwners').addEventListener('click', (e) => { const b = e.target.closest('button[data-o]'); if (!b) return; free.owners = b.dataset.o ? toggleIn(free.owners, b.dataset.o) : []; afterFilterChange(); });
+$('#mSagas').addEventListener('click', (e) => { const b = e.target.closest('button[data-g]'); if (!b) return; free.sagas = b.dataset.g ? toggleIn(free.sagas, b.dataset.g) : []; afterFilterChange(); });
+$('#mSel').addEventListener('click', (e) => { const b = e.target.closest('button[data-sel]'); if (!b) return; free.sel = b.dataset.sel; afterFilterChange(); });
+$('#mN').addEventListener('input', (e) => { const v = Math.round(+e.target.value); if (Number.isFinite(v) && v >= 1) { free.n = Math.min(239, v); afterFilterChange(); } });
+$('#mNoRepeat').addEventListener('change', (e) => { free.noRepeat = e.target.checked; afterFilterChange(); });
+$('#mReset').addEventListener('click', () => { free.used = []; audio.click(); afterFilterChange(); toast('Toutes les cartes sont remises dans le tirage'); });
+$('#mStart').addEventListener('click', () => { audio.click(); setMode('libre'); refreshPool(); renderFreeBar(); closeModes(); });
+$('#mQuit').addEventListener('click', () => { audio.click(); setMode('normal'); closeModes(); });
+
+// Journal › onglet « Libres »
+function renderFreeLog() {
+  const rows = journal.entries(-1).filter((e) => e.kind === 'free'), box = $('#lList');
+  let html = '', day = '';
+  for (const e of rows.slice(0, 200)) {
+    const c = byId.get(e.cardId); if (!c) continue;
+    const d = fmtDay(e.ts); if (d !== day) { day = d; html += `<div class="jsess">${esc(d)}</div>`; }
+    const img = c.img ? `<img src="${esc(c.img)}" alt="" loading="lazy">` : `<div class="face">${c.id}</div>`;
+    html += `<div class="jr${e.status === 'void' ? ' s-void' : ''}" data-id="${esc(e.id)}"><div class="jt" style="--oc:${colorOf(c.owner)};--h:${c.hue}">${img}</div>
+      <div class="jm"><b>${esc(c.name)}</b><span>🎲 carte de <i style="color:${colorOf(c.owner)}">${esc(playerOf(c.owner).name)}</i> · ${fmtHour(e.ts)}${e.note ? ` · <em>${esc(e.note)}</em>` : ''}</span></div>
+      <div class="jst">${e.status === 'void' ? '<button type="button" data-s="lost" class="jrest">Rétablir</button>' : '<button type="button" data-s="void" class="jx" aria-label="Retirer ce tirage libre" title="Retirer de l’historique (rétablissable)">🗑</button>'}</div></div>`;
+  }
+  box.innerHTML = html || '<p class="jempty">Aucun tirage libre pour le moment. Touche 🎲 sur l’écran principal pour lancer un mode.</p>';
+}
+$('#lList').addEventListener('click', (e) => {
+  const b = e.target.closest('button[data-s]'), row = e.target.closest('.jr'); if (!b || !row) return;
+  audio.click(); journal.setStatus(row.dataset.id, b.dataset.s);
+});
+
 /* ───────────────────────── Démarrage et boucle principale ───────────────────────── */
 let last = performance.now();
 function frame(now) {
@@ -816,7 +944,7 @@ function frame(now) {
   if (state === 'idle') {
     if (modalOpen()) { requestAnimationFrame(frame); return; } // rien à redessiner derrière une fenêtre
     idlePos += (settings.calm ? 0.2 : 0.4) * dt;
-    if (idlePos > 560) { const b = Math.floor(idlePos); idle = makeIdle(pool, idle.slice(b - 4, b + 5)); idlePos = 300 + (idlePos - b); clearLive(); }
+    if (idlePos > 560) { const b = Math.floor(idlePos); idle = makeIdle(vpool(), idle.slice(b - 4, b + 5)); idlePos = 300 + (idlePos - b); clearLive(); }
     render(idle, idlePos, 0, false); updateBulbs(dt, 0.15);
   } else if (state === 'run') updateRun(now, dt);
   else if (state === 'intro') { updateIntro(dt); updateBulbs(dt, 0.4); }
@@ -833,7 +961,9 @@ function boot() {
   if (demo) $('#demo').hidden = false;
   const pend = store.get('iz.pending', null);
   if (pend && byId.has(pend.cardId)) { // tirage interrompu : le résultat était déjà enregistré, on ne retire pas
-    journal.add({ cardId: pend.cardId, playerId: pend.playerId, ts: pend.ts }); store.set('iz.pending', null);
+    if (pend.free) { if (free.noRepeat && !free.used.includes(pend.cardId)) { free.used.push(pend.cardId); saveFree(); } journal.add({ cardId: pend.cardId, playerId: 'LIBRE', kind: 'free', note: pend.note, ts: pend.ts }); }
+    else journal.add({ cardId: pend.cardId, playerId: pend.playerId, ts: pend.ts });
+    store.set('iz.pending', null);
     toast('Résultat retrouvé après rechargement : ' + byId.get(pend.cardId).name);
   }
   preload(CARDS.slice(0, 0));
@@ -843,5 +973,5 @@ function boot() {
 addEventListener('resize', () => { layout(); fxResize(); if (intro) shn.resize(); });
 document.addEventListener('visibilitychange', () => audio.pause(document.hidden));
 boot();
-window.__iz = { state: () => state, invoke, selectPlayer, PLAYERS, settings, audio, history: () => history, journal, cardName: (id) => byId.get(id).name, owners: () => Object.fromEntries(CARDS.map((c) => [c.id, c.owner])), poolSize: () => pool.length,
+window.__iz = { mode: () => mode, free: () => free, pool: () => pool, setMode, state: () => state, invoke, selectPlayer, PLAYERS, settings, audio, history: () => history, journal, cardName: (id) => byId.get(id).name, owners: () => Object.fromEntries(CARDS.map((c) => [c.id, c.owner])), poolSize: () => pool.length,
   debugShenron: (t, k = 1, calm = false) => { shn.begin({ k, calm }); shnEl.hidden = false; shnEl.classList.add('on'); return shn.frame(t); } };

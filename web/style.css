@@ -229,13 +229,13 @@ body.calm #streaks, body.calm #flash, body.calm #fx { display: none; }
 /* Journal des combats */
 .tool { position: relative; }
 #logBadge { position: absolute; top: -5px; right: -5px; min-width: 18px; height: 18px; padding: 0 4px; border-radius: 9px; display: grid; place-items: center; font: 700 .7rem 'Chakra Petch', sans-serif; background: #FFD24A; color: #3a2600; border: 2px solid #0b1030; }
-#journal { position: fixed; inset: 0; z-index: 91; display: flex; align-items: center; justify-content: center; padding: 14px; background: rgba(5, 6, 15, .93); }
+#journal, #modes { position: fixed; inset: 0; z-index: 91; display: flex; align-items: center; justify-content: center; padding: 14px; background: rgba(5, 6, 15, .93); }
 /* La hauteur est bornée par la FENÊTRE (vh/dvh), pas par un pourcentage : un pourcentage ne limitait rien et la feuille était poussée hors de l'écran dès que le journal était long. */
-#journal .sheet { position: relative; width: 100%; max-width: 780px; max-height: calc(100vh - 28px); max-height: calc(100dvh - 28px); overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: 10px; padding: 14px 14px 12px; border-radius: 20px; background: linear-gradient(180deg, #121a4a, #0a0f30); border: 1.5px solid var(--gold-300); box-shadow: 0 0 40px #ffb32055; }
-#journal .sheet > * { flex: none; }
+#journal .sheet, #modes .sheet { position: relative; width: 100%; max-width: 780px; max-height: calc(100vh - 28px); max-height: calc(100dvh - 28px); overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: 10px; padding: 14px 14px 12px; border-radius: 20px; background: linear-gradient(180deg, #121a4a, #0a0f30); border: 1.5px solid var(--gold-300); box-shadow: 0 0 40px #ffb32055; }
+#journal .sheet > *, #modes .sheet > * { flex: none; }
 .jhead { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .jhead h2 { font-family: 'Bungee', sans-serif; font-size: clamp(1rem, 4vw, 1.35rem); letter-spacing: .03em; color: #fff3b0; text-shadow: 0 0 12px #ffb32088; }
-#journal .x { width: 34px; height: 34px; border-radius: 50%; font-size: 15px; color: var(--ink-dim); border: 1.5px solid rgba(255, 255, 255, .25); flex: none; }
+#journal .x, #modes .x { width: 34px; height: 34px; border-radius: 50%; font-size: 15px; color: var(--ink-dim); border: 1.5px solid rgba(255, 255, 255, .25); flex: none; }
 .jdecks { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
 .jd { display: flex; flex-direction: column; align-items: center; padding: 6px 4px; border-radius: 12px; border: 1.5px solid color-mix(in srgb, var(--c) 60%, transparent); background: color-mix(in srgb, var(--c) 12%, transparent); }
 .jd b { font-size: .85rem; } .jd .jn { font: 700 1.5rem 'Bungee', sans-serif; line-height: 1.1; } .jd small { color: var(--ink-dim); font-size: .72rem; }
@@ -271,7 +271,7 @@ body.calm #streaks, body.calm #flash, body.calm #fx { display: none; }
 #jIO { display: flex; flex-direction: column; gap: 6px; } #jText { width: 100%; padding: 8px; border-radius: 10px; border: 1.5px solid rgba(255, 255, 255, .25); background: #0e1544; color: var(--ink); font: .75rem ui-monospace, monospace; }
 .jfoot { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 #jMode { flex: 1 1 200px; font-size: .78rem; color: var(--ink-dim); text-align: right; } #jMode[data-m="cloud"] { color: #5CF0A8; } #jMode[data-m="warn"] { color: #FF8A93; }
-@media (max-width: 520px) { #journal { padding: 0; } #journal .sheet { max-width: none; max-height: 100vh; max-height: 100dvh; height: 100vh; height: 100dvh; border-radius: 0; } .jr { grid-template-columns: 38px 1fr; } .jst { grid-column: 1 / -1; justify-content: flex-end; } .jt { width: 38px; height: 54px; } #jMode { text-align: left; } }
+@media (max-width: 520px) { #journal, #modes { padding: 0; } #journal .sheet, #modes .sheet { max-width: none; max-height: 100vh; max-height: 100dvh; height: 100vh; height: 100dvh; border-radius: 0; } .jr { grid-template-columns: 38px 1fr; } .jst { grid-column: 1 / -1; justify-content: flex-end; } .jt { width: 38px; height: 54px; } #jMode { text-align: left; } }
 @media (max-width: 400px) { .tools { gap: 4px; } }
 body.jopen #toast { bottom: auto; top: 14px; translate: -50% -20px; } body.jopen #toast.in { translate: -50% 0; }
 
@@ -305,13 +305,31 @@ body.pausebg #stars, body.pausebg #go .orb, body.pausebg .ball, body.pausebg #ma
 
 /* Fenêtres peu hautes (portable, zoom du navigateur) : journal compact, la liste garde l'essentiel de la place */
 @media (max-height: 640px) {
-  #journal { padding: 6px; } #journal .sheet { max-height: calc(100vh - 12px); max-height: calc(100dvh - 12px); gap: 6px; padding: 10px 10px 8px; }
+  #journal, #modes { padding: 6px; } #journal .sheet, #modes .sheet { max-height: calc(100vh - 12px); max-height: calc(100dvh - 12px); gap: 6px; padding: 10px 10px 8px; }
   .jdecks { gap: 6px; } .jd { flex-direction: row; justify-content: center; align-items: baseline; gap: 6px; padding: 2px 4px; } .jd small { display: none; } .jd .jn { font-size: 1.05rem; }
   .jhelp { display: none; } .jpane { gap: 6px; min-height: 150px; } .jtabs button { padding: 5px 10px; }
 }
-@media (max-width: 520px) and (max-height: 640px) { #journal { padding: 0; } #journal .sheet { max-height: 100vh; max-height: 100dvh; } }
-@media (max-height: 420px) { .jdecks { display: none; } #journal .sheet { gap: 4px; } .jhead h2 { font-size: 1rem; } }
+@media (max-width: 520px) and (max-height: 640px) { #journal, #modes { padding: 0; } #journal .sheet, #modes .sheet { max-height: 100vh; max-height: 100dvh; } }
+@media (max-height: 420px) { .jdecks { display: none; } #journal .sheet, #modes .sheet { gap: 4px; } .jhead h2 { font-size: 1rem; } }
 
 /* Alerte de sauvegarde : au-dessus de tout, impossible à manquer */
 #saveWarn { position: fixed; left: 8px; right: 8px; top: calc(8px + env(safe-area-inset-top)); z-index: 95; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: center; padding: 10px 14px; border-radius: 14px; background: #7a0f18; color: #fff; border: 2px solid #FF8A93; font-size: .9rem; font-weight: 700; text-align: center; box-shadow: 0 6px 24px #000a; }
 #saveWarn button { padding: 6px 12px; border-radius: 999px; background: #fff; color: #7a0f18; font-weight: 700; font-size: .85rem; }
+
+/* Tirage libre : mode à part, sans transfert de cartes */
+body.libre { --accent: #5CE1E6; }
+#freeBar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; padding: 4px 10px; border-radius: 999px; border: 1.5px solid #5CE1E6; background: #5CE1E618; }
+#freeBar span { font-weight: 700; font-size: .85rem; color: #aef6f8; }
+.mblock { display: flex; flex-direction: column; gap: 6px; }
+.mblock h3 { font: 700 .76rem 'Chakra Petch', sans-serif; letter-spacing: .07em; text-transform: uppercase; color: var(--gold-300); }
+.mrow { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; font-size: .9rem; }
+.mrow input[type="checkbox"] { width: 20px; height: 20px; accent-color: #5CE1E6; }
+#mN { width: 70px; padding: 6px 8px; border-radius: 10px; border: 1.5px solid rgba(255, 255, 255, .25); background: #0e1544; color: var(--ink); font: inherit; }
+#mUsed { font-size: .82rem; color: var(--ink-dim); }
+.mcount { font: 700 1.05rem 'Bungee', sans-serif; color: #aef6f8; text-shadow: 0 0 10px #5ce1e655; }
+#mCards { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 3px 14px; max-height: 230px; overflow-y: auto; margin-top: 8px; font-size: .8rem; }
+#mCards div { display: flex; gap: 6px; align-items: baseline; min-width: 0; } #mCards b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; } #mCards small { color: var(--ink-dim); margin-left: auto; white-space: nowrap; }
+.seg button[data-g][aria-pressed="true"], .seg button[data-sel][aria-pressed="true"] { background: #5CE1E6; border-color: #5CE1E6; color: #02212a; }
+#mPresets button { background: #5ce1e61a; border-color: #5ce1e688; }
+.pill.go { background: linear-gradient(180deg, #8ff4f7, #2fc7cf); color: #02212a; border-color: #8ff4f7; font-weight: 700; }
+.h.free { --oc: #5CE1E6; }

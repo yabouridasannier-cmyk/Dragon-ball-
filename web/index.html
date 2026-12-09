@@ -23,7 +23,9 @@
   <header>
     <div class="logo">INVOCATION <b>Z</b></div>
     <nav id="chips" aria-label="Joueur qui invoque"></nav>
+    <div id="freeBar" hidden><span id="freeSum"></span><button id="freeEdit" class="pill" type="button">Filtres</button><button id="freeQuit" class="pill" type="button">⚔ Quitter</button></div>
     <div class="tools">
+      <button id="btn-free" class="tool" title="Tirage libre : des modes avec filtres, sans transfert de cartes" aria-label="Tirage libre">🎲</button>
       <button id="btn-log" class="tool" title="Journal des combats" aria-label="Journal des combats">📜<b id="logBadge" hidden></b></button>
       <button id="btn-mus" class="tool" title="Musique" aria-pressed="true">♫</button>
       <button id="btn-snd" class="tool" title="Sons" aria-pressed="true">♪</button>
@@ -89,6 +91,7 @@
     <div class="jtabs" role="tablist" aria-label="Journal">
       <button type="button" role="tab" data-tab="combats" aria-selected="true">📜 Combats</button>
       <button type="button" role="tab" data-tab="tri" aria-selected="false">✋ Tri manuel</button>
+      <button type="button" role="tab" data-tab="libre" aria-selected="false">🎲 Libres</button>
     </div>
     <div id="jPaneCombats" class="jpane">
     <div class="jtools">
@@ -123,6 +126,10 @@
       </div>
       <div id="sList" class="jlist"></div>
     </div>
+    <div id="jPaneLibre" class="jpane" hidden>
+      <p class="jhelp">Tes tirages libres, avec les filtres utilisés. Aucune carte n'a changé de deck.</p>
+      <div id="lList" class="jlist"></div>
+    </div>
     <div id="jIO" hidden><textarea id="jText" rows="5" spellcheck="false" aria-label="Sauvegarde du journal"></textarea><button id="jApply" type="button" class="pill">Restaurer</button></div>
     <div class="jfoot">
       <button id="jNewSession" type="button" class="pill">Nouvelle session</button>
@@ -130,6 +137,24 @@
       <button id="jImport" type="button" class="pill">Restaurer…</button>
       <span id="jMode"></span>
     </div>
+  </div>
+</div>
+
+<div id="modes" hidden role="dialog" aria-modal="true" aria-labelledby="mTitle">
+  <div class="sheet">
+    <div class="jhead"><h2 id="mTitle">🎲 Tirage libre</h2><button id="mClose" class="x" type="button" aria-label="Fermer">✕</button></div>
+    <p class="jhelp">Des tirages au sort pour vous : <b>aucune carte ne change de deck</b>. Chaque tirage est gardé dans le journal 📜 (onglet 🎲 Libres).</p>
+    <div class="mblock"><h3>Modes rapides (un clic = c'est parti)</h3><div id="mPresets" class="seg"></div></div>
+    <div class="mblock"><h3>Les cartes de…</h3><div id="mOwners" class="seg" role="group" aria-label="Propriétaires"></div></div>
+    <div class="mblock"><h3>Saga</h3><div id="mSagas" class="seg" role="group" aria-label="Sagas"></div></div>
+    <div class="mblock"><h3>Sélection</h3>
+      <div class="mrow"><div id="mSel" class="seg" role="group" aria-label="Sélection"></div><label>N = <input id="mN" type="number" inputmode="numeric" min="1" max="239" value="10"></label></div>
+    </div>
+    <div class="mblock"><label class="mrow"><input id="mNoRepeat" type="checkbox"> Sans remise : une carte ne sort qu'une seule fois</label>
+      <div class="mrow"><span id="mUsed"></span><button id="mReset" class="pill" type="button">Tout remettre</button></div></div>
+    <div id="mCount" class="mcount" aria-live="polite"></div>
+    <details id="mList" class="jadd"><summary>Voir les cartes possibles</summary><div id="mCards"></div></details>
+    <div class="jfoot"><button id="mStart" class="pill go" type="button">🎲 Lancer ce mode</button><button id="mQuit" class="pill" type="button">⚔ Revenir aux invocations</button></div>
   </div>
 </div>
 
