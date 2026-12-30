@@ -451,3 +451,22 @@ body.tourn { --accent: #FFC933; }
 .tsave { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: .8rem; }
 #tSave { margin-right: auto; font-weight: 700; color: #7cf0b0; } #tSave.bad { color: #ff7a7a; }
 .tool.live { position: relative; } .tool.live::after { content: '▶'; position: absolute; right: -2px; top: -4px; font-size: .6rem; padding: 1px 4px; border-radius: 999px; background: #19D38A; color: #022; animation: torb 1.4s ease-in-out infinite; }
+
+/* Tournoi : le tableau prend toute la place */
+.tsv { font-size: .72rem; font-weight: 700; color: #7cf0b0; margin-right: auto; margin-left: 12px; align-self: center; } .tsv.bad { color: #ff7a7a; }
+#tour .tsheet { gap: 6px; padding: 10px 12px; }
+#tour .jhead { display: flex; align-items: center; } #tour .jhead h2 { font-size: 1.05rem; }
+.tmw[hidden] { display: none !important; }
+.ttools .pill { padding: 5px 10px; font-size: .78rem; }
+.tstatus { font-size: .85rem; }
+.tpts { padding: 5px 8px; gap: 6px; } .tpts .tp { padding: 3px 8px; } .tpts .tp em { font-size: 1.25rem; } .tpts .bar { display: none; }
+.thint { font-size: .72rem; color: var(--ink-dim); }
+@media (max-width: 520px) { .tsv { display: none; } }
+
+@media (max-width: 520px) {
+  #tPlay, #tAll { display: none; }
+  .ttools { gap: 4px; } .ttools .pill { padding: 4px 8px; font-size: .7rem; }
+  .tstatus { font-size: .7rem; line-height: 1.25; }
+  .tpts { flex-wrap: nowrap; gap: 4px; padding: 4px; } .tpts .tp { flex: 1 1 0; min-width: 0; padding: 2px 6px; } .tpts .tp b { font-size: .68rem; } .tpts .tp em { font-size: 1.05rem; } .tpts .tp small { display: none; }
+  #tour .tsheet { padding: 8px; gap: 4px; }
+}

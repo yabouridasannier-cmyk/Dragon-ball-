@@ -985,7 +985,7 @@ const tEl = $('#tour'), tBoard = $('#tBoard'), tScroll = $('#tScroll');
 const tSaved = store.get('iz.tour', null) || {};
 let tour = T.validate(tSaved.current, byId);
 let hall = Array.isArray(tSaved.hall) ? tSaved.hall.filter((h) => h && byId.has(h.champion)).slice(0, 30) : [];
-const tSetup = { saga: SAGAS.some((g) => g.id === (tSaved.setup || {}).saga) ? tSaved.setup.saga : 'saiyens', owners: Array.isArray((tSaved.setup || {}).owners) ? tSaved.setup.owners.filter((o) => PLAYERS.some((p) => p.id === o)) : [], rule: 'coin', mode: (tSaved.setup || {}).mode === 'points' ? 'points' : 'champion', layout: (tSaved.setup || {}).layout === 'tenkaichi' ? 'tenkaichi' : 'duel' };
+const tSetup = { saga: SAGAS.some((g) => g.id === (tSaved.setup || {}).saga) ? tSaved.setup.saga : 'saiyens', owners: Array.isArray((tSaved.setup || {}).owners) ? tSaved.setup.owners.filter((o) => PLAYERS.some((p) => p.id === o)) : [], rule: 'coin', mode: (tSaved.setup || {}).mode === 'points' ? 'points' : 'champion', layout: (tSaved.setup || {}).layout === 'duel' ? 'duel' : 'tenkaichi', list: false };
 let tSavedAt = 0, tSaveOk = true;
 function saveTour() { // chaque modification est écrite, relue pour vérification, et l'état est montré dans l'écran
   tSaveOk = store.set('iz.tour', { current: tour, hall, setup: tSetup }); if (tSaveOk) tSavedAt = Date.now();
@@ -993,6 +993,7 @@ function saveTour() { // chaque modification est écrite, relue pour vérificati
   $('#btn-tour').classList.toggle('live', !!tour && tour.champion == null);
   return tSaveOk;
 }
+function applyListVisibility() { const on = !!tSetup.list && !!tour; $('#tMatchesWrap').hidden = !on; $('#tList').setAttribute('aria-pressed', String(on)); }
 function showTourSave() {
   const el = $('#tSave'), n = tour ? (tour.log || []).length : 0;
   el.className = tSaveOk ? '' : 'bad';
@@ -1018,7 +1019,7 @@ function renderTourSetup() {
 }
 const sagaNameOf = (id) => (SAGAS.find((g) => g.id === id) || { name: id }).name;
 
-function fitZoom() { const W = tour ? T.bracketSVG(tour, byId, colorOf, new Map(), tLay()).W : 1; tZoom = clamp(tScroll.clientWidth / W, 0.3, 1.2); }
+function fitZoom() { const W = tour ? T.bracketSVG(tour, byId, colorOf, new Map(), tLay()).W : 1; tZoom = clamp(tScroll.clientWidth / W, tScroll.clientWidth < 520 ? 0.55 : 0.3, 1.2); }
 function renderTourView(fresh) {
   const { W, H, svg } = T.bracketSVG(tour, byId, colorOf, fresh || new Map(), tLay());
   $('#tL1').setAttribute('aria-pressed', String(tLay() === 'duel')); $('#tL2').setAttribute('aria-pressed', String(tLay() === 'tenkaichi'));
@@ -1026,8 +1027,8 @@ function renderTourView(fresh) {
   const el = tBoard.firstElementChild; el.setAttribute('width', Math.round(W * tZoom)); el.setAttribute('height', Math.round(H * tZoom));
   const r = T.currentRound(tour), done = tour.champion != null;
   const left = done ? 0 : tour.rounds[r].filter(T.isReady).length;
-  $('#tStatus').textContent = done ? `👑 Champion : ${byId.get(tour.champion).name}` : `${sagaNameOf(tour.saga)} · ${T.roundName(tour.size / 2 ** r)} · ${left} combat${left > 1 ? 's' : ''} à jouer`;
-  renderMatches(r); renderPts();
+  $('#tStatus').textContent = done ? `👑 Champion : ${byId.get(tour.champion).name}` : `${sagaNameOf(tour.saga)} · ${T.roundName(tour.size / 2 ** r)} · ${left} combat${left > 1 ? 's' : ''} à jouer · touche la carte gagnante (elle clignote)`;
+  renderMatches(r); renderPts(); applyListVisibility();
   $('#tPlay').textContent = done ? '👑 Voir le champion' : '🎲 Simuler le tour'; $('#tAll').hidden = done; $('#tReseed').hidden = T.isStarted(tour); $('#tUndo').disabled = !(tour.log || []).length;
   [$('#tPlay'), $('#tAll'), $('#tReseed'), $('#tNew'), $('#tUndo')].forEach((b) => { if (b.id !== 'tUndo') b.disabled = tBusy; });
 }
@@ -1071,6 +1072,7 @@ $('#tPause').addEventListener('click', () => { if (tBusy) return; const ok = sav
 $('#tExport').addEventListener('click', () => { if (tour) exportTour(); });
 $('#tImport').addEventListener('click', () => $('#tFile').click());
 $('#tFile').addEventListener('change', (e) => { const f = e.target.files[0]; if (f) importTour(f); e.target.value = ''; });
+$('#tList').addEventListener('click', () => { tSetup.list = !tSetup.list; applyListVisibility(); audio.click(); fitZoom(); renderTourView(); });
 $('#tUndo').addEventListener('click', () => {
   if (tBusy || !tour || !(tour.log || []).length) return;
   if (tour.champion != null && tour.logged) { try { if (tour.logId) journal.setStatus(tour.logId, 'void'); } catch (e) { console.error(e); } hall = hall.filter((h) => !(h.champion === tour.champion && h.ts >= tour.ts)); tour.logged = false; tour.logId = null; $('#tWin').hidden = true; }
