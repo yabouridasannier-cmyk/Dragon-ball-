@@ -25,6 +25,7 @@
     <nav id="chips" aria-label="Joueur qui invoque"></nav>
     <div id="freeBar" hidden><span id="freeSum"></span><button id="freeEdit" class="pill" type="button">Filtres</button><button id="freeQuit" class="pill" type="button">⚔ Quitter</button></div>
     <div class="tools">
+      <button id="btn-tour" class="tool" title="Tournoi : tableau à élimination directe entre les cartes d'une saga" aria-label="Tournoi">🏆</button>
       <button id="btn-free" class="tool" title="Tirage libre : des modes avec filtres, sans transfert de cartes" aria-label="Tirage libre">🎲</button>
       <button id="btn-log" class="tool" title="Journal des combats" aria-label="Journal des combats">📜<b id="logBadge" hidden></b></button>
       <button id="btn-mus" class="tool" title="Musique" aria-pressed="true">♫</button>
@@ -177,6 +178,32 @@
 
 <div id="toast" role="status" aria-live="polite"></div>
 <div id="demo" hidden>VERSION DE TEST · cartes provisoires</div>
+
+<div id="tour" hidden role="dialog" aria-modal="true" aria-labelledby="tTitle">
+  <div class="tsheet">
+    <div class="jhead"><h2 id="tTitle">🏆 Tournoi des cartes</h2><button id="tClose" class="x" aria-label="Fermer">✕</button></div>
+    <div id="tSetup" class="tsetup">
+      <div class="mblock"><h3>1 · Saga du tournoi</h3><div id="tSagas" class="mrow seg"></div></div>
+      <div class="mblock"><h3>2 · Cartes de qui ?</h3><div id="tOwners" class="mrow seg"></div></div>
+      <div class="mblock"><h3>3 · Comment se décide un combat ?</h3><div id="tRules" class="mrow seg"></div><p id="tRuleHint" class="mcount"></p></div>
+      <p id="tPlan" class="mcount"></p>
+      <div class="mactions"><button id="tStart" class="pill go" type="button">⚡ Tirer au sort le tableau</button><button id="tBack" class="pill" type="button" hidden>↩ Retour au tableau en cours</button></div>
+      <div id="tHall" class="thall" hidden></div>
+    </div>
+    <div id="tView" class="tview" hidden>
+      <div class="ttools">
+        <div id="tStatus" class="tstatus"></div>
+        <button id="tPlay" class="pill go" type="button">▶ Jouer le tour</button>
+        <button id="tAll" class="pill" type="button">⏩ Tout jouer</button>
+        <button id="tReseed" class="pill" type="button">🔀 Retirer au sort</button>
+        <span class="tzoom"><button id="tZm" class="pill" type="button" aria-label="Dézoomer">−</button><button id="tFit" class="pill" type="button">Ajuster</button><button id="tZp" class="pill" type="button" aria-label="Zoomer">+</button></span>
+        <button id="tNew" class="pill" type="button">🆕 Nouveau tournoi</button>
+      </div>
+      <div id="tScroll" class="tscroll"><div id="tBoard"></div></div>
+      <div id="tWin" class="twin" hidden></div>
+    </div>
+  </div>
+</div>
 
 <script type="module" src="app.js"></script>
 </body>

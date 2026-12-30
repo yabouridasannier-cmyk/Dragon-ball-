@@ -4,6 +4,7 @@ import { loadData } from './data.js';
 import { createShenron, scheduleShenronSfx, SHN } from './shenron.js';
 import { createJournal } from './journal.js';
 import { SAGAS, pvOf, sanitize, eligible, drawable, describe } from './modes.js';
+import * as T from './tournament.js';
 
 const $ = (s) => document.querySelector(s);
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
@@ -440,7 +441,7 @@ function renderHistory() {
 
 const duel = $('#duel'), duelCard = $('#duelCard'), duelWin = $('#duelWin'), duelLose = $('#duelLose'), duelReset = $('#duelReset');
 let duelEntry = null, duelOpener = null;
-const modalOpen = () => !jEl.hidden || !duel.hidden || !mEl.hidden;
+const modalOpen = () => !jEl.hidden || !duel.hidden || !mEl.hidden || !tEl.hidden;
 const syncModal = () => document.body.classList.toggle('pausebg', modalOpen());
 function openDuel(h) {
   if (state !== 'idle') return;
@@ -838,6 +839,7 @@ function syncSettings() {
 }
 addEventListener('keydown', (e) => {
   if (!jEl.hidden) { if (e.key === 'Escape') closeJournal(); return; }
+  if (!tEl.hidden) { if (e.key === 'Escape') { if (!$('#tWin').hidden) $('#tWin').hidden = true; else closeTour(); } return; }
   if (!mEl.hidden) { if (e.key === 'Escape') closeModes(); return; }
   if (!duel.hidden) { if (e.key === 'Escape') closeDuel(); return; }
   if (state === 'intro') { if ([' ', 'Enter', 'Escape'].includes(e.key)) skipIntro(); e.preventDefault(); return; }
@@ -973,5 +975,109 @@ function boot() {
 addEventListener('resize', () => { layout(); fxResize(); if (intro) shn.resize(); });
 document.addEventListener('visibilitychange', () => audio.pause(document.hidden));
 boot();
-window.__iz = { mode: () => mode, free: () => free, pool: () => pool, setMode, state: () => state, invoke, selectPlayer, PLAYERS, settings, audio, history: () => history, journal, cardName: (id) => byId.get(id).name, owners: () => Object.fromEntries(CARDS.map((c) => [c.id, c.owner])), poolSize: () => pool.length,
+
+/* ───────────────────────── Tournoi : tableau à élimination directe entre les cartes d'une saga (aucun transfert de cartes) ───────────────────────── */
+const tEl = $('#tour'), tBoard = $('#tBoard'), tScroll = $('#tScroll');
+const tSaved = store.get('iz.tour', null) || {};
+let tour = T.validate(tSaved.current, byId);
+let hall = Array.isArray(tSaved.hall) ? tSaved.hall.filter((h) => h && byId.has(h.champion)).slice(0, 30) : [];
+const tSetup = { saga: SAGAS.some((g) => g.id === (tSaved.setup || {}).saga) ? tSaved.setup.saga : 'saiyens', owners: Array.isArray((tSaved.setup || {}).owners) ? tSaved.setup.owners.filter((o) => PLAYERS.some((p) => p.id === o)) : [], rule: T.RULES.some((r) => r.id === (tSaved.setup || {}).rule) ? tSaved.setup.rule : 'weighted' };
+const saveTour = () => store.set('iz.tour', { current: tour, hall, setup: tSetup });
+let tZoom = 1, tBusy = false;
+const ruleOf = (id) => T.RULES.find((r) => r.id === id);
+
+function renderTourSetup() {
+  const inSaga = (g) => CARDS.filter((c) => c.saga === g && (!tSetup.owners.length || tSetup.owners.includes(c.owner))).length;
+  $('#tSagas').innerHTML = SAGAS.map((g) => `<button type="button" data-g="${g.id}" aria-pressed="${tSetup.saga === g.id}">${g.icon} ${esc(g.name)} <i>${inSaga(g.id)}</i></button>`).join('');
+  $('#tOwners').innerHTML = `<button type="button" data-o="" aria-pressed="${!tSetup.owners.length}">Nous trois</button>` + PLAYERS.map((p) => `<button type="button" data-o="${esc(p.id)}" aria-pressed="${tSetup.owners.includes(p.id)}" style="--c:${p.color}">${esc(p.name)} <i>${CARDS.filter((c) => c.owner === p.id && c.saga === tSetup.saga).length}</i></button>`).join('');
+  $('#tRules').innerHTML = T.RULES.map((r) => `<button type="button" data-r="${r.id}" aria-pressed="${tSetup.rule === r.id}">${r.icon} ${esc(r.name)}</button>`).join('');
+  $('#tRuleHint').textContent = ruleOf(tSetup.rule).hint;
+  const n = inSaga(tSetup.saga), p = T.plan(n);
+  $('#tPlan').textContent = !p.ok ? 'Il faut au moins 2 cartes pour un tournoi' : `${n} cartes → tableau de ${p.size}${p.byes ? ` (${p.byes} qualifié${p.byes > 1 ? 's' : ''} d'office)` : ''} · ${p.rounds} tours, de ${p.first.toLowerCase()} à la finale · ${p.fights} combats`;
+  $('#tStart').disabled = !p.ok;
+  $('#tBack').hidden = !tour;
+  const h = $('#tHall'); h.hidden = !hall.length;
+  h.innerHTML = hall.length ? `<h3>👑 Anciens champions</h3>` + hall.slice(0, 6).map((x) => `<div><b>${esc(byId.get(x.champion).name)}</b><small>${esc(sagaNameOf(x.saga))} · ${x.n} cartes · ${esc((ruleOf(x.rule) || {}).name || '')} · ${new Date(x.ts).toLocaleDateString('fr-FR')}</small></div>`).join('') : '';
+}
+const sagaNameOf = (id) => (SAGAS.find((g) => g.id === id) || { name: id }).name;
+
+function fitZoom() { const W = tour ? T.bracketSVG(tour, byId, colorOf).W : 1; tZoom = clamp(tScroll.clientWidth / W, 0.3, 1.2); }
+function renderTourView(fresh) {
+  const { W, H, svg } = T.bracketSVG(tour, byId, colorOf, fresh || new Map());
+  tBoard.innerHTML = svg;
+  const el = tBoard.firstElementChild; el.setAttribute('width', Math.round(W * tZoom)); el.setAttribute('height', Math.round(H * tZoom));
+  const r = T.currentRound(tour), done = tour.champion != null;
+  const st = done ? `👑 Champion : ${byId.get(tour.champion).name}` : `${sagaNameOf(tour.saga)} · ${T.roundName(tour.size / 2 ** r)} · ${tour.rounds[r].filter((m) => m.w == null && m.a != null && m.b != null).length} combat${tour.rounds[r].filter((m) => m.w == null).length > 1 ? 's' : ''} à jouer`;
+  $('#tStatus').textContent = st;
+  $('#tPlay').textContent = done ? '👑 Voir le champion' : '▶ Jouer ' + (r === tour.rounds.length - 1 ? 'la finale' : 'le tour');
+  $('#tAll').hidden = done; $('#tReseed').hidden = T.isStarted(tour);
+  [$('#tPlay'), $('#tAll'), $('#tReseed'), $('#tNew')].forEach((b) => { b.disabled = tBusy; });
+}
+function showTour(view) {
+  $('#tSetup').hidden = view !== 'setup'; $('#tView').hidden = view !== 'view';
+  if (view === 'setup') renderTourSetup(); else { fitZoom(); renderTourView(); }
+}
+function openTour() {
+  if (state !== 'idle') return;
+  closeDuel(); audio.unlock(); audio.click();
+  tEl.hidden = false; document.body.classList.add('jopen'); syncModal();
+  if (tour) { fitZoom(); showTour('view'); } else showTour('setup');
+  $('#tClose').focus({ preventScroll: true });
+}
+function closeTour() { if (tEl.hidden) return; tEl.hidden = true; $('#tWin').hidden = true; document.body.classList.remove('jopen'); syncModal(); $('#btn-tour').focus({ preventScroll: true }); }
+function startTour(reseed) {
+  try { tour = T.create({ cards: CARDS, saga: tSetup.saga, owners: tSetup.owners, rule: tSetup.rule, randomInt }); } catch { toast('Il faut au moins 2 cartes'); return; }
+  saveTour(); audio.thud(); fitZoom(); showTour('view');
+  tScroll.scrollTop = 0; tScroll.scrollLeft = 0;
+  toast(`🏆 Tableau tiré au sort : ${tour.n} cartes`);
+}
+function celebrate() {
+  const c = byId.get(tour.champion), pod = T.podium(tour), medal = { 1: '🥇', 2: '🥈', 3: '🥉' };
+  if (!tour.logged) {
+    tour.logged = true;
+    try { journal.add({ cardId: tour.champion, playerId: 'LIBRE', kind: 'free', note: `🏆 Tournoi ${sagaNameOf(tour.saga)} : champion (${tour.n} cartes · ${(ruleOf(tour.rule) || {}).name || ''})` }); } catch (e) { console.error(e); }
+    hall.unshift({ ts: Date.now(), saga: tour.saga, champion: tour.champion, n: tour.n, rule: tour.rule }); hall = hall.slice(0, 30);
+    saveTour();
+  }
+  const w = $('#tWin');
+  w.innerHTML = `<div class="balls">${[1, 2, 3, 4, 5, 6, 7].map((i) => `<i style="--i:${i}">${i}★</i>`).join('')}</div><div class="big">CHAMPION !</div><div class="hero">${c.img ? `<img src="${esc(c.img)}" alt="">` : ''}</div><div class="nm" style="color:${colorOf(c.owner)}">${esc(c.name)}</div><div class="sub">${esc(c.hp || '')} PV · carte de ${esc(playerOf(c.owner).name)} · saga ${esc(sagaNameOf(tour.saga))}</div><div class="pod">${pod.filter((x) => x.rank > 1).map((x) => `<span>${medal[x.rank]} ${esc(byId.get(x.id).name)}</span>`).join('')}</div><div class="mactions"><button id="tWinClose" class="pill go" type="button">Voir le tableau</button><button id="tWinNew" class="pill" type="button">🆕 Nouveau tournoi</button></div>`;
+  w.hidden = false; audio.fanfare(); vibrate([80, 40, 80]);
+  $('#tWinClose').onclick = () => { w.hidden = true; }; $('#tWinNew').onclick = () => { w.hidden = true; showTour('setup'); };
+}
+async function playTour(all) {
+  if (tBusy || !tour) return;
+  if (tour.champion != null) { celebrate(); return; }
+  tBusy = true; audio.click();
+  const done = all ? T.playAll(tour, byId, randomInt) : T.playRound(tour, byId, randomInt);
+  saveTour();
+  const fresh = new Map(); const step = Math.min(0.05, 1.6 / Math.max(1, done.length)); done.forEach((d, k) => fresh.set(`${d.r}:${d.i}`, +(k * step).toFixed(3)));
+  if (done.length) audio.whoosh();
+  renderTourView(fresh);
+  const wait = (done.length * step + 0.9) * 1000;
+  await new Promise((r) => setTimeout(r, settings.calm ? 150 : wait));
+  tBusy = false; renderTourView();
+  if (tour.champion != null) celebrate();
+}
+let tNewT = 0;
+$('#btn-tour').addEventListener('click', openTour);
+$('#tClose').addEventListener('click', closeTour);
+tEl.addEventListener('click', (e) => { if (e.target === tEl) closeTour(); });
+$('#tSagas').addEventListener('click', (e) => { const b = e.target.closest('button[data-g]'); if (!b) return; tSetup.saga = b.dataset.g; saveTour(); audio.click(); renderTourSetup(); });
+$('#tOwners').addEventListener('click', (e) => { const b = e.target.closest('button[data-o]'); if (!b) return; tSetup.owners = b.dataset.o ? (tSetup.owners.includes(b.dataset.o) ? tSetup.owners.filter((x) => x !== b.dataset.o) : [...tSetup.owners, b.dataset.o]) : []; saveTour(); audio.click(); renderTourSetup(); });
+$('#tRules').addEventListener('click', (e) => { const b = e.target.closest('button[data-r]'); if (!b) return; tSetup.rule = b.dataset.r; saveTour(); audio.click(); renderTourSetup(); });
+$('#tStart').addEventListener('click', () => startTour());
+$('#tBack').addEventListener('click', () => { audio.click(); fitZoom(); showTour('view'); });
+$('#tPlay').addEventListener('click', () => playTour(false));
+$('#tAll').addEventListener('click', () => playTour(true));
+$('#tReseed').addEventListener('click', () => { if (tBusy || T.isStarted(tour)) return; audio.click(); tour = T.reseed(tour, CARDS, randomInt); saveTour(); renderTourView(); toast('🔀 Nouveau tirage au sort du tableau'); });
+$('#tNew').addEventListener('click', () => {
+  if (tBusy) return; const b = $('#tNew');
+  if (tour && tour.champion == null && T.isStarted(tour) && !tNewT) { b.textContent = 'Sûr ? Le tournoi en cours reste sauvegardé'; tNewT = setTimeout(() => { tNewT = 0; b.textContent = '🆕 Nouveau tournoi'; }, 3500); return; }
+  clearTimeout(tNewT); tNewT = 0; b.textContent = '🆕 Nouveau tournoi'; audio.click(); showTour('setup');
+});
+const zoomBy = (f) => { tZoom = clamp(tZoom * f, 0.2, 2); renderTourView(); };
+$('#tZp').addEventListener('click', () => zoomBy(1.25)); $('#tZm').addEventListener('click', () => zoomBy(0.8));
+$('#tFit').addEventListener('click', () => { fitZoom(); renderTourView(); });
+
+window.__iz = { tour: () => tour, openTour, T, mode: () => mode, free: () => free, pool: () => pool, setMode, state: () => state, invoke, selectPlayer, PLAYERS, settings, audio, history: () => history, journal, cardName: (id) => byId.get(id).name, owners: () => Object.fromEntries(CARDS.map((c) => [c.id, c.owner])), poolSize: () => pool.length,
   debugShenron: (t, k = 1, calm = false) => { shn.begin({ k, calm }); shnEl.hidden = false; shnEl.classList.add('on'); return shn.frame(t); } };
