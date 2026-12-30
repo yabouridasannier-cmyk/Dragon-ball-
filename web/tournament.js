@@ -34,12 +34,13 @@ export const entrants = (cards, saga, owners) => cards.filter((c) => c.saga === 
 const shuffle = (arr, randomInt) => { const a = [...arr]; for (let i = a.length - 1; i > 0; i--) { const j = randomInt(i + 1); [a[i], a[j]] = [a[j], a[i]]; } return a; };
 
 // Crée un tournoi. Tirage au sort par « pots » (un pot par joueur) : on oppose d'abord les cartes de pots différents
-// (Pot 1 contre Pot 2, etc.). Les qualifiés d'office (byes) sont tirés au hasard ; l'ordre des combats dans le tableau est aussi aléatoire.
+// (Pot 1 contre Pot 2, etc.). Les qualifiés d'office (byes) sont les cartes les plus fortes ; l'ordre des combats dans le tableau est aussi aléatoire.
 export function create({ cards, saga, owners = [], rule = 'coin', mode = 'champion', randomInt, ts = Date.now() }) {
   const list = entrants(cards, saga, owners), p = plan(list.length);
   if (!p.ok) throw new Error('Il faut au moins 2 cartes');
   const ids = shuffle(list, randomInt), ownerOf = new Map(list.map((c) => [c.id, c.owner]));
-  const byeCards = ids.slice(0, p.byes).map((c) => c.id), rest = ids.slice(p.byes).map((c) => c.id);
+  // Qualifiés d'office : les cartes les PLUS FORTES (PV) d'abord ; à PV égaux, le hasard (l'ordre vient du mélange, le tri est stable).
+  const byeCards = [...ids].sort((a, b) => pvOf(b) - pvOf(a)).slice(0, p.byes).map((c) => c.id), isBye = new Set(byeCards), rest = ids.filter((c) => !isBye.has(c.id)).map((c) => c.id);
   const groups = new Map(); for (const id of rest) { const o = ownerOf.get(id); if (!groups.has(o)) groups.set(o, []); groups.get(o).push(id); }
   const pairs = [];
   for (;;) {
