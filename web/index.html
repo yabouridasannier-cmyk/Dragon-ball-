@@ -185,7 +185,8 @@
     <div id="tSetup" class="tsetup">
       <div class="mblock"><h3>1 · Saga du tournoi</h3><div id="tSagas" class="mrow seg"></div></div>
       <div class="mblock"><h3>2 · Cartes de qui ?</h3><div id="tOwners" class="mrow seg"></div></div>
-      <div class="mblock"><h3>3 · Les pots</h3><p id="tPots" class="tpots"></p><p class="mcount tsmall">Vous jouez les combats vous-mêmes (dés…). L'appli tire les combats au sort, vous touchez le gagnant, et elle tire le tour suivant.</p></div>
+      <div class="mblock"><h3>3 · Mode du tournoi</h3><div id="tMode" class="mrow seg"></div><p id="tModeHint" class="mcount tsmall"></p></div>
+      <div class="mblock"><h3>4 · Les pots</h3><p id="tPots" class="tpots"></p><p class="mcount tsmall">Vous jouez les combats vous-mêmes (dés…). L'appli tire les combats au sort, vous touchez le gagnant, et elle tire le tour suivant.</p></div>
       <p id="tPlan" class="mcount"></p>
       <div class="mactions"><button id="tStart" class="pill go" type="button">⚡ Tirer au sort le tableau</button><button id="tBack" class="pill" type="button" hidden>↩ Retour au tableau en cours</button></div>
       <div id="tHall" class="thall" hidden></div>
@@ -201,6 +202,7 @@
         <span class="tzoom"><button id="tZm" class="pill" type="button" aria-label="Dézoomer">−</button><button id="tFit" class="pill" type="button">Ajuster</button><button id="tZp" class="pill" type="button" aria-label="Zoomer">+</button></span>
         <button id="tNew" class="pill" type="button">🆕 Nouveau tournoi</button>
       </div>
+      <div id="tPts" class="tpts" hidden></div>
       <details id="tMatchesWrap" class="tmw" open><summary id="tMsum"></summary><div id="tMatches" class="tmatches"></div></details>
       <div id="tScroll" class="tscroll"><div id="tBoard"></div></div>
       <div id="tWin" class="twin" hidden></div>

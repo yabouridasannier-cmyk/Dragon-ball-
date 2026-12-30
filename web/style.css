@@ -434,3 +434,15 @@ body.tourn { --accent: #FFC933; }
 
 @media (max-width: 520px) { .ttools .pill { padding: 6px 10px; font-size: .78rem; } .ttools { gap: 6px; } }
 @media (min-width: 521px) { .tmatches { max-height: 26vh; max-height: 26dvh; } }
+
+/* Mode points */
+.tpts { display: flex; flex-wrap: wrap; align-items: stretch; gap: 8px; padding: 8px 10px; border-radius: 14px; border: 1.5px solid #ffc93366; background: linear-gradient(90deg, #3a2a0588, #0a0f3088); }
+.tpts[hidden] { display: none !important; }
+.tpts .tp { flex: 1 1 150px; min-width: 130px; padding: 6px 10px; border-radius: 12px; border-left: 5px solid var(--c); background: #151d57; position: relative; }
+.tpts .tp.lead { background: #4a3706; box-shadow: 0 0 16px #ffb32088; }
+.tpts .tp b { display: block; font: 700 .8rem 'Chakra Petch', sans-serif; } .tpts .tp em { font: 800 1.7rem 'Bungee', sans-serif; font-style: normal; color: #ffe27a; text-shadow: 0 0 12px #ffb320; }
+.tpts .tp small { color: var(--ink-dim); font-size: .7rem; }
+.tpts .tp.bump em { animation: tbump .7s ease-out; } @keyframes tbump { 30% { transform: scale(1.35); color: #fff; } }
+.tpts .bar { flex: 100%; font-size: .72rem; color: var(--ink-dim); }
+.tpts .bar span { display: inline-block; margin: 2px 8px 0 0; padding: 1px 7px; border-radius: 999px; background: #ffffff14; }
+.twin .rank { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; } .twin .rank span { padding: 4px 12px; border-radius: 999px; background: #ffffff1c; font-weight: 700; }

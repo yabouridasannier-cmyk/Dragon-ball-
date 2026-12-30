@@ -985,7 +985,7 @@ const tEl = $('#tour'), tBoard = $('#tBoard'), tScroll = $('#tScroll');
 const tSaved = store.get('iz.tour', null) || {};
 let tour = T.validate(tSaved.current, byId);
 let hall = Array.isArray(tSaved.hall) ? tSaved.hall.filter((h) => h && byId.has(h.champion)).slice(0, 30) : [];
-const tSetup = { saga: SAGAS.some((g) => g.id === (tSaved.setup || {}).saga) ? tSaved.setup.saga : 'saiyens', owners: Array.isArray((tSaved.setup || {}).owners) ? tSaved.setup.owners.filter((o) => PLAYERS.some((p) => p.id === o)) : [], rule: 'coin', layout: (tSaved.setup || {}).layout === 'tenkaichi' ? 'tenkaichi' : 'duel' };
+const tSetup = { saga: SAGAS.some((g) => g.id === (tSaved.setup || {}).saga) ? tSaved.setup.saga : 'saiyens', owners: Array.isArray((tSaved.setup || {}).owners) ? tSaved.setup.owners.filter((o) => PLAYERS.some((p) => p.id === o)) : [], rule: 'coin', mode: (tSaved.setup || {}).mode === 'points' ? 'points' : 'champion', layout: (tSaved.setup || {}).layout === 'tenkaichi' ? 'tenkaichi' : 'duel' };
 const saveTour = () => store.set('iz.tour', { current: tour, hall, setup: tSetup });
 let tZoom = 1, tBusy = false;
 const tLay = () => (tSetup.layout === 'tenkaichi' ? 'tenkaichi' : 'duel');
@@ -995,6 +995,8 @@ function renderTourSetup() {
   const inSaga = (g) => CARDS.filter((c) => c.saga === g && (!tSetup.owners.length || tSetup.owners.includes(c.owner))).length;
   $('#tSagas').innerHTML = SAGAS.map((g) => `<button type="button" data-g="${g.id}" aria-pressed="${tSetup.saga === g.id}">${g.icon} ${esc(g.name)} <i>${inSaga(g.id)}</i></button>`).join('');
   $('#tOwners').innerHTML = `<button type="button" data-o="" aria-pressed="${!tSetup.owners.length}">Nous trois</button>` + PLAYERS.map((p) => `<button type="button" data-o="${esc(p.id)}" aria-pressed="${tSetup.owners.includes(p.id)}" style="--c:${p.color}">${esc(p.name)} <i>${CARDS.filter((c) => c.owner === p.id && c.saga === tSetup.saga).length}</i></button>`).join('');
+  $('#tMode').innerHTML = [['champion', '🏆 Champion · un seul vainqueur'], ['points', '⭐ Points · chaque carte rapporte selon son parcours']].map(([k, l]) => `<button type="button" data-k="${k}" aria-pressed="${tSetup.mode === k}">${l}</button>`).join('');
+  $('#tModeHint').textContent = tSetup.mode === 'points' ? 'Quand une carte perd, elle « meurt » et rapporte des points à son joueur : 1, 2, 4, 7, 10, 13… selon le tour où elle tombe. Le champion gagne un cran de plus.' : 'Le tournoi désigne une seule carte championne.';
   $('#tPots').innerHTML = PLAYERS.map((p, i) => `<b style="--c:${p.color}">Pot ${i + 1} · ${esc(p.name)} · ${CARDS.filter((c) => c.owner === p.id && c.saga === tSetup.saga && (!tSetup.owners.length || tSetup.owners.includes(p.id))).length} cartes</b>`).join('');
   const n = inSaga(tSetup.saga), p = T.plan(n);
   $('#tPlan').textContent = !p.ok ? 'Il faut au moins 2 cartes pour un tournoi' : `${n} cartes → tableau de ${p.size}${p.byes ? ` (${p.byes} qualifié${p.byes > 1 ? 's' : ''} d'office)` : ''} · ${p.rounds} tours, de ${p.first.toLowerCase()} à la finale · ${p.fights} combats`;
@@ -1014,11 +1016,21 @@ function renderTourView(fresh) {
   const r = T.currentRound(tour), done = tour.champion != null;
   const left = done ? 0 : tour.rounds[r].filter(T.isReady).length;
   $('#tStatus').textContent = done ? `👑 Champion : ${byId.get(tour.champion).name}` : `${sagaNameOf(tour.saga)} · ${T.roundName(tour.size / 2 ** r)} · ${left} combat${left > 1 ? 's' : ''} à jouer`;
-  renderMatches(r);
+  renderMatches(r); renderPts();
   $('#tPlay').textContent = done ? '👑 Voir le champion' : '🎲 Simuler le tour'; $('#tAll').hidden = done; $('#tReseed').hidden = T.isStarted(tour); $('#tUndo').disabled = !(tour.log || []).length;
   [$('#tPlay'), $('#tAll'), $('#tReseed'), $('#tNew'), $('#tUndo')].forEach((b) => { if (b.id !== 'tUndo') b.disabled = tBusy; });
 }
 const potOf = (id) => PLAYERS.findIndex((p) => p.id === byId.get(id).owner) + 1;
+let lastPts = {};
+function renderPts() {
+  const box = $('#tPts'); box.hidden = !tour || tour.mode !== 'points'; if (box.hidden) return;
+  const ts = T.teamScores(tour, byId), P = T.pointsTable(tour.rounds.length), by = new Map(ts.map((x) => [x.owner, x]));
+  const rows = PLAYERS.map((p) => ({ p, pts: (by.get(p.id) || { pts: 0 }).pts, cards: (by.get(p.id) || { cards: 0 }).cards })).sort((x, y) => y.pts - x.pts);
+  const top = rows[0].pts;
+  box.innerHTML = rows.map((x, i) => `<div class="tp${x.pts && x.pts === top ? ' lead' : ''}" data-o="${esc(x.p.id)}" style="--c:${x.p.color}"><b>${['🥇', '🥈', '🥉'][i] || ''} ${esc(x.p.name)}</b><em>${x.pts}</em> <small>pts · ${x.cards} carte${x.cards > 1 ? 's' : ''} éliminée${x.cards > 1 ? 's' : ''}</small></div>`).join('')
+    + `<div class="bar">Barème : ${P.map((v, i) => `<span>${i === tour.rounds.length ? '👑 champion' : T.roundName(tour.size / 2 ** i)} = ${v}</span>`).join('')}</div>`;
+  box.querySelectorAll('.tp').forEach((el) => { const o = el.dataset.o, v = +el.querySelector('em').textContent; if (lastPts[o] !== undefined && v > lastPts[o]) el.classList.add('bump'); lastPts[o] = v; });
+}
 function renderMatches(r) {
   const wrap = $('#tMatches');
   if (r < 0) { $('#tMsum').textContent = '✔ Tournoi terminé'; wrap.innerHTML = ''; return; }
@@ -1031,7 +1043,9 @@ function renderMatches(r) {
 function pickWinner(r, i, id) {
   if (tBusy || !tour) return;
   const before = T.currentRound(tour);
+  const mm = tour.rounds[r][i], loser = mm.a === id ? mm.b : mm.a;
   if (!T.setResult(tour, r, i, id)) return;
+  if (tour.mode === 'points') { const pts = T.pointsTable(tour.rounds.length)[r], lc = byId.get(loser); toast(`⭐ +${pts} pt${pts > 1 ? 's' : ''} pour ${playerOf(lc.owner).name} : ${lc.name} éliminé en ${T.roundName(tour.size / 2 ** r).toLowerCase()}`); }
   saveTour(); audio.hit(0, true); audio.chime(r);
   renderTourView(new Map([[`${r}:${i}`, 0]]));
   const after = T.currentRound(tour);
@@ -1060,7 +1074,7 @@ function openTour() {
 }
 function closeTour() { if (tEl.hidden) return; tEl.hidden = true; $('#tWin').hidden = true; document.body.classList.remove('jopen'); syncModal(); $('#btn-tour').focus({ preventScroll: true }); }
 function startTour(reseed) {
-  try { tour = T.create({ cards: CARDS, saga: tSetup.saga, owners: tSetup.owners, rule: tSetup.rule, randomInt }); } catch { toast('Il faut au moins 2 cartes'); return; }
+  try { tour = T.create({ cards: CARDS, saga: tSetup.saga, owners: tSetup.owners, rule: tSetup.rule, mode: tSetup.mode, randomInt }); } catch { toast('Il faut au moins 2 cartes'); return; }
   saveTour(); audio.gong(); fitZoom(); showTour('view');
   tScroll.scrollTop = 0; tScroll.scrollLeft = 0;
   toast(`🏆 Tableau tiré au sort : ${tour.n} cartes`);
@@ -1069,12 +1083,12 @@ function celebrate() {
   const c = byId.get(tour.champion), pod = T.podium(tour), medal = { 1: '🥇', 2: '🥈', 3: '🥉' };
   if (!tour.logged) {
     tour.logged = true;
-    try { tour.logId = journal.add({ cardId: tour.champion, playerId: 'LIBRE', kind: 'free', note: `🏆 Tournoi ${sagaNameOf(tour.saga)} : champion (${tour.n} cartes, combats joués par nous)` }).id; } catch (e) { console.error(e); }
+    try { tour.logId = journal.add({ cardId: tour.champion, playerId: 'LIBRE', kind: 'free', note: `🏆 Tournoi ${sagaNameOf(tour.saga)} : champion (${tour.n} cartes${tour.mode === 'points' ? ' · points : ' + T.teamScores(tour, byId).map((x) => playerOf(x.owner).name + ' ' + x.pts).join(', ') : ''})` }).id; } catch (e) { console.error(e); }
     hall.unshift({ ts: Date.now(), saga: tour.saga, champion: tour.champion, n: tour.n, rule: tour.rule }); hall = hall.slice(0, 30);
     saveTour();
   }
   const w = $('#tWin');
-  w.innerHTML = `<div class="balls">${[1, 2, 3, 4, 5, 6, 7].map((i) => `<i style="--i:${i}">${i}★</i>`).join('')}</div><div class="big">CHAMPION !</div><div class="hero">${c.img ? `<img src="${esc(c.img)}" alt="">` : ''}</div><div class="nm" style="color:${colorOf(c.owner)}">${esc(c.name)}</div><div class="sub">${esc(c.hp || '')} PV · carte de ${esc(playerOf(c.owner).name)} · saga ${esc(sagaNameOf(tour.saga))}</div><div class="pod">${pod.filter((x) => x.rank > 1).map((x) => `<span>${medal[x.rank]} ${esc(byId.get(x.id).name)}</span>`).join('')}</div><div class="mactions"><button id="tWinClose" class="pill go" type="button">Voir le tableau</button><button id="tWinNew" class="pill" type="button">🆕 Nouveau tournoi</button></div>`;
+  w.innerHTML = `<div class="balls">${[1, 2, 3, 4, 5, 6, 7].map((i) => `<i style="--i:${i}">${i}★</i>`).join('')}</div><div class="big">CHAMPION !</div><div class="hero">${c.img ? `<img src="${esc(c.img)}" alt="">` : ''}</div><div class="nm" style="color:${colorOf(c.owner)}">${esc(c.name)}</div><div class="sub">${esc(c.hp || '')} PV · carte de ${esc(playerOf(c.owner).name)} · saga ${esc(sagaNameOf(tour.saga))}</div><div class="pod">${pod.filter((x) => x.rank > 1).map((x) => `<span>${medal[x.rank]} ${esc(byId.get(x.id).name)}</span>`).join('')}</div>${tour.mode === 'points' ? `<div class="rank">${T.teamScores(tour, byId).map((x, i) => `<span style="color:${colorOf(x.owner)}">${['🥇', '🥈', '🥉'][i] || ''} ${esc(playerOf(x.owner).name)} · ${x.pts} pts</span>`).join('')}</div>` : ''}<div class="mactions"><button id="tWinClose" class="pill go" type="button">Voir le tableau</button><button id="tWinNew" class="pill" type="button">🆕 Nouveau tournoi</button></div>`;
   w.hidden = false; audio.gong(); audio.fanfare(); audio.crowd(); vibrate([80, 40, 80]);
   $('#tWinClose').onclick = () => { w.hidden = true; }; $('#tWinNew').onclick = () => { w.hidden = true; showTour('setup'); };
 }
@@ -1098,6 +1112,7 @@ $('#tClose').addEventListener('click', closeTour);
 tEl.addEventListener('click', (e) => { if (e.target === tEl) closeTour(); });
 $('#tSagas').addEventListener('click', (e) => { const b = e.target.closest('button[data-g]'); if (!b) return; tSetup.saga = b.dataset.g; saveTour(); audio.click(); renderTourSetup(); });
 $('#tOwners').addEventListener('click', (e) => { const b = e.target.closest('button[data-o]'); if (!b) return; tSetup.owners = b.dataset.o ? (tSetup.owners.includes(b.dataset.o) ? tSetup.owners.filter((x) => x !== b.dataset.o) : [...tSetup.owners, b.dataset.o]) : []; saveTour(); audio.click(); renderTourSetup(); });
+$('#tMode').addEventListener('click', (e) => { const b = e.target.closest('button[data-k]'); if (!b) return; tSetup.mode = b.dataset.k; saveTour(); audio.click(); renderTourSetup(); });
 $('#tStart').addEventListener('click', () => startTour());
 $('#tBack').addEventListener('click', () => { audio.click(); fitZoom(); showTour('view'); });
 $('#tPlay').addEventListener('click', () => playTour(false));

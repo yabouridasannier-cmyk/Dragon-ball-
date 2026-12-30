@@ -35,7 +35,7 @@ const shuffle = (arr, randomInt) => { const a = [...arr]; for (let i = a.length 
 
 // Crée un tournoi. Tirage au sort par « pots » (un pot par joueur) : on oppose d'abord les cartes de pots différents
 // (Pot 1 contre Pot 2, etc.). Les qualifiés d'office (byes) sont tirés au hasard ; l'ordre des combats dans le tableau est aussi aléatoire.
-export function create({ cards, saga, owners = [], rule = 'coin', randomInt, ts = Date.now() }) {
+export function create({ cards, saga, owners = [], rule = 'coin', mode = 'champion', randomInt, ts = Date.now() }) {
   const list = entrants(cards, saga, owners), p = plan(list.length);
   if (!p.ok) throw new Error('Il faut au moins 2 cartes');
   const ids = shuffle(list, randomInt), ownerOf = new Map(list.map((c) => [c.id, c.owner]));
@@ -50,7 +50,7 @@ export function create({ cards, saga, owners = [], rule = 'coin', randomInt, ts 
   const round0 = shuffle([...pairs.map(([a, b]) => (randomInt(2) ? { a, b, w: null } : { a: b, b: a, w: null })), ...byeCards.map((a) => ({ a, b: null, w: null }))], randomInt);
   const rounds = [round0];
   for (let m = p.size / 4; m >= 1; m /= 2) rounds.push(Array.from({ length: m }, () => ({ a: null, b: null, w: null })));
-  const t = { v: 1, id: ts.toString(36), ts, saga, owners: [...owners], rule, n: list.length, size: p.size, rounds, champion: null, logged: false, played: 0, log: [] };
+  const t = { v: 1, mode: mode === 'points' ? 'points' : 'champion', id: ts.toString(36), ts, saga, owners: [...owners], rule, n: list.length, size: p.size, rounds, champion: null, logged: false, played: 0, log: [] };
   settleByes(t);
   return t;
 }
@@ -110,7 +110,7 @@ export function playRound(t, byId, randomInt) {
 export function playAll(t, byId, randomInt) { const all = []; while (currentRound(t) >= 0) { const d = playRound(t, byId, randomInt); if (!d.length) break; all.push(...d); } return all; }
 
 // Re-tirage complet du tableau (uniquement tant qu'aucun tour n'a été joué).
-export const reseed = (t, cards, randomInt) => create({ cards, saga: t.saga, owners: t.owners, rule: t.rule, randomInt });
+export const reseed = (t, cards, randomInt) => create({ cards, saga: t.saga, owners: t.owners, rule: t.rule, mode: t.mode, randomInt });
 
 // Classement final (champion, finaliste, demi-finalistes…) et nombre de victoires par carte (« points » : 1 par combat gagné).
 export function podium(t) {
@@ -124,6 +124,23 @@ export function wins(t) {
   const w = new Map();
   t.rounds.forEach((rd) => rd.forEach((m) => { if (m.w != null && m.a != null && m.b != null) w.set(m.w, (w.get(m.w) || 0) + 1); }));
   return w;
+}
+
+/* ───────── Mode points : une carte « meurt » quand elle perd ; plus elle va loin, plus elle rapporte ───────── */
+// Barème : mort au 1er tour = 1, au 2e = 2, puis 4, 7, 10, puis +3 à chaque tour. Le champion (qui ne meurt pas) reçoit un cran de plus.
+export function pointsTable(rounds) { const base = [1, 2, 4, 7, 10], out = []; for (let i = 0; i <= rounds; i++) out.push(i < base.length ? base[i] : out[i - 1] + 3); return out; }
+// Points gagnés par chaque carte déjà éliminée (+ champion). Retourne Map(idCarte → { pts, out }) ; out = tour de l'élimination (R = champion).
+export function scores(t) {
+  const R = t.rounds.length, P = pointsTable(R), map = new Map();
+  t.rounds.forEach((rd, r) => rd.forEach((m) => { if (m.w != null) { const l = m.a === m.w ? m.b : m.a; if (l != null) map.set(l, { pts: P[r], out: r }); } }));
+  if (t.champion != null) map.set(t.champion, { pts: P[R], out: R });
+  return map;
+}
+// Total par joueur (propriétaire de la carte). Retourne [{ owner, pts, cards }] trié du plus au moins de points.
+export function teamScores(t, byId) {
+  const tot = new Map();
+  for (const [id, v] of scores(t)) { const o = byId.get(id).owner; const x = tot.get(o) || { owner: o, pts: 0, cards: 0 }; x.pts += v.pts; x.cards++; tot.set(o, x); }
+  return [...tot.values()].sort((a, b) => b.pts - a.pts);
 }
 
 // Contrôle d'un tournoi relu depuis la sauvegarde (données abîmées, cartes inconnues…). Retourne le tournoi ou null.
