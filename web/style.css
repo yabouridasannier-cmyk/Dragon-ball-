@@ -446,3 +446,8 @@ body.tourn { --accent: #FFC933; }
 .tpts .bar { flex: 100%; font-size: .72rem; color: var(--ink-dim); }
 .tpts .bar span { display: inline-block; margin: 2px 8px 0 0; padding: 1px 7px; border-radius: 999px; background: #ffffff14; }
 .twin .rank { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; } .twin .rank span { padding: 4px 12px; border-radius: 999px; background: #ffffff1c; font-weight: 700; }
+
+/* Pause / sauvegarde du tournoi */
+.tsave { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: .8rem; }
+#tSave { margin-right: auto; font-weight: 700; color: #7cf0b0; } #tSave.bad { color: #ff7a7a; }
+.tool.live { position: relative; } .tool.live::after { content: '▶'; position: absolute; right: -2px; top: -4px; font-size: .6rem; padding: 1px 4px; border-radius: 999px; background: #19D38A; color: #022; animation: torb 1.4s ease-in-out infinite; }

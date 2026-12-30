@@ -986,7 +986,18 @@ const tSaved = store.get('iz.tour', null) || {};
 let tour = T.validate(tSaved.current, byId);
 let hall = Array.isArray(tSaved.hall) ? tSaved.hall.filter((h) => h && byId.has(h.champion)).slice(0, 30) : [];
 const tSetup = { saga: SAGAS.some((g) => g.id === (tSaved.setup || {}).saga) ? tSaved.setup.saga : 'saiyens', owners: Array.isArray((tSaved.setup || {}).owners) ? tSaved.setup.owners.filter((o) => PLAYERS.some((p) => p.id === o)) : [], rule: 'coin', mode: (tSaved.setup || {}).mode === 'points' ? 'points' : 'champion', layout: (tSaved.setup || {}).layout === 'tenkaichi' ? 'tenkaichi' : 'duel' };
-const saveTour = () => store.set('iz.tour', { current: tour, hall, setup: tSetup });
+let tSavedAt = 0, tSaveOk = true;
+function saveTour() { // chaque modification est écrite, relue pour vérification, et l'état est montré dans l'écran
+  tSaveOk = store.set('iz.tour', { current: tour, hall, setup: tSetup }); if (tSaveOk) tSavedAt = Date.now();
+  const el = $('#tSave'); if (el) showTourSave();
+  $('#btn-tour').classList.toggle('live', !!tour && tour.champion == null);
+  return tSaveOk;
+}
+function showTourSave() {
+  const el = $('#tSave'), n = tour ? (tour.log || []).length : 0;
+  el.className = tSaveOk ? '' : 'bad';
+  el.textContent = tSaveOk ? `💾 Enregistré dans ce navigateur${tSavedAt ? ' à ' + new Date(tSavedAt).toLocaleTimeString('fr-FR') : ''} · ${n} résultat${n > 1 ? 's' : ''} saisi${n > 1 ? 's' : ''}` : '⚠ Enregistrement impossible : utilise « Sauvegarder dans un fichier »';
+}
 let tZoom = 1, tBusy = false;
 const tLay = () => (tSetup.layout === 'tenkaichi' ? 'tenkaichi' : 'duel');
 const ruleOf = (id) => T.RULES.find((r) => r.id === id);
@@ -1056,14 +1067,29 @@ $('#tMatches').addEventListener('click', (e) => {
   const d = e.target.closest('.dice'); if (d) { const m = tour.rounds[+d.dataset.r][+d.dataset.i]; audio.click(); pickWinner(+d.dataset.r, +d.dataset.i, T.decide('coin', m.a, m.b, byId, randomInt)); return; }
   const b = e.target.closest('.side'); if (b && !b.disabled) pickWinner(+b.dataset.r, +b.dataset.i, +b.dataset.id);
 });
+$('#tPause').addEventListener('click', () => { if (tBusy) return; const ok = saveTour(); audio.click(); closeTour(); toast(ok ? `⏸ Tournoi en pause et enregistré à ${new Date().toLocaleTimeString('fr-FR')}. Ferme la page tranquille : touche 🏆 pour reprendre.` : '⚠ Enregistrement impossible dans ce navigateur : utilise « Sauvegarder dans un fichier » avant de quitter'); });
+$('#tExport').addEventListener('click', () => { if (tour) exportTour(); });
+$('#tImport').addEventListener('click', () => $('#tFile').click());
+$('#tFile').addEventListener('change', (e) => { const f = e.target.files[0]; if (f) importTour(f); e.target.value = ''; });
 $('#tUndo').addEventListener('click', () => {
   if (tBusy || !tour || !(tour.log || []).length) return;
   if (tour.champion != null && tour.logged) { try { if (tour.logId) journal.setStatus(tour.logId, 'void'); } catch (e) { console.error(e); } hall = hall.filter((h) => !(h.champion === tour.champion && h.ts >= tour.ts)); tour.logged = false; tour.logId = null; $('#tWin').hidden = true; }
   T.undo(tour); saveTour(); audio.click(); renderTourView(); toast('↩ Dernier résultat annulé');
 });
+function exportTour() {
+  const data = JSON.stringify({ app: 'invocation-z', kind: 'tournoi', saved: new Date().toISOString(), tour, hall, setup: tSetup }, null, 1);
+  const url = URL.createObjectURL(new Blob([data], { type: 'application/json' })), a = document.createElement('a');
+  a.href = url; a.download = `tournoi-${tour.saga}-${new Date().toISOString().slice(0, 16).replace(/[T:]/g, '-')}.json`; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 2000);
+  toast('⬇ Fichier de sauvegarde téléchargé');
+}
+function importTour(file) {
+  const rd = new FileReader();
+  rd.onload = () => { try { const d = JSON.parse(rd.result), t = T.validate(d.tour, byId); if (!t) throw new Error('bad'); tour = t; if (Array.isArray(d.hall)) hall = d.hall.filter((x) => x && byId.has(x.champion)).slice(0, 30); saveTour(); fitZoom(); showTour('view'); toast('⬆ Tournoi repris depuis le fichier'); } catch { toast('Fichier de tournoi non valide'); } };
+  rd.readAsText(file);
+}
 function showTour(view) {
   $('#tSetup').hidden = view !== 'setup'; $('#tView').hidden = view !== 'view';
-  if (view === 'setup') renderTourSetup(); else { fitZoom(); renderTourView(); }
+  if (view === 'setup') renderTourSetup(); else { fitZoom(); renderTourView(); showTourSave(); }
 }
 function openTour() {
   if (state !== 'idle') return;
@@ -1107,6 +1133,8 @@ async function playTour(all) {
   if (tour.champion != null) celebrate();
 }
 let tNewT = 0;
+$('#btn-tour').classList.toggle('live', !!tour && tour.champion == null);
+if (tour && tour.champion == null) { const n = (tour.log || []).length; setTimeout(() => toast(`🏆 Tournoi en cours retrouvé (${sagaNameOf(tour.saga)}, ${n} résultat${n > 1 ? 's' : ''}) : touche 🏆 pour reprendre`), 1200); }
 $('#btn-tour').addEventListener('click', openTour);
 $('#tClose').addEventListener('click', closeTour);
 tEl.addEventListener('click', (e) => { if (e.target === tEl) closeTour(); });

@@ -194,6 +194,7 @@
     <div id="tView" class="tview" hidden>
       <div class="ttools">
         <div id="tStatus" class="tstatus"></div>
+        <button id="tPause" class="pill go" type="button">⏸ Pause · enregistrer et quitter</button>
         <button id="tUndo" class="pill" type="button">↩ Annuler le dernier résultat</button>
         <button id="tPlay" class="pill" type="button">🎲 Simuler le tour</button>
         <button id="tAll" class="pill" type="button">⏩ Simuler tout</button>
@@ -202,6 +203,7 @@
         <span class="tzoom"><button id="tZm" class="pill" type="button" aria-label="Dézoomer">−</button><button id="tFit" class="pill" type="button">Ajuster</button><button id="tZp" class="pill" type="button" aria-label="Zoomer">+</button></span>
         <button id="tNew" class="pill" type="button">🆕 Nouveau tournoi</button>
       </div>
+      <div id="tSaveRow" class="tsave"><span id="tSave"></span><button id="tExport" class="pill" type="button">⬇ Sauvegarder dans un fichier</button><button id="tImport" class="pill" type="button">⬆ Reprendre depuis un fichier</button><input id="tFile" type="file" accept=".json,application/json" hidden></div>
       <div id="tPts" class="tpts" hidden></div>
       <details id="tMatchesWrap" class="tmw" open><summary id="tMsum"></summary><div id="tMatches" class="tmatches"></div></details>
       <div id="tScroll" class="tscroll"><div id="tBoard"></div></div>
