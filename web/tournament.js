@@ -33,18 +33,24 @@ export const entrants = (cards, saga, owners) => cards.filter((c) => c.saga === 
 
 const shuffle = (arr, randomInt) => { const a = [...arr]; for (let i = a.length - 1; i > 0; i--) { const j = randomInt(i + 1); [a[i], a[j]] = [a[j], a[i]]; } return a; };
 
-// Crée un tournoi : cartes mélangées au hasard, qualifiés d'office (byes) répartis au hasard, un par match au plus.
-export function create({ cards, saga, owners = [], rule = 'weighted', randomInt, ts = Date.now() }) {
+// Crée un tournoi. Tirage au sort par « pots » (un pot par joueur) : on oppose d'abord les cartes de pots différents
+// (Pot 1 contre Pot 2, etc.). Les qualifiés d'office (byes) sont tirés au hasard ; l'ordre des combats dans le tableau est aussi aléatoire.
+export function create({ cards, saga, owners = [], rule = 'coin', randomInt, ts = Date.now() }) {
   const list = entrants(cards, saga, owners), p = plan(list.length);
   if (!p.ok) throw new Error('Il faut au moins 2 cartes');
-  const order = shuffle(list.map((c) => c.id), randomInt);
-  const matches0 = p.size / 2;
-  const byeAt = new Set(shuffle([...Array(matches0).keys()], randomInt).slice(0, p.byes)); // p.byes <= matches0 car n >= size/2 + 1
-  const round0 = []; let k = 0;
-  for (let i = 0; i < matches0; i++) round0.push(byeAt.has(i) ? { a: order[k++], b: null, w: null } : { a: order[k++], b: order[k++], w: null });
+  const ids = shuffle(list, randomInt), ownerOf = new Map(list.map((c) => [c.id, c.owner]));
+  const byeCards = ids.slice(0, p.byes).map((c) => c.id), rest = ids.slice(p.byes).map((c) => c.id);
+  const groups = new Map(); for (const id of rest) { const o = ownerOf.get(id); if (!groups.has(o)) groups.set(o, []); groups.get(o).push(id); }
+  const pairs = [];
+  for (;;) {
+    const g = [...groups.values()].filter((x) => x.length).sort((a, b) => b.length - a.length);
+    if (!g.length) break;
+    pairs.push(g.length > 1 ? [g[0].pop(), g[1].pop()] : [g[0].pop(), g[0].pop()]);
+  }
+  const round0 = shuffle([...pairs.map(([a, b]) => (randomInt(2) ? { a, b, w: null } : { a: b, b: a, w: null })), ...byeCards.map((a) => ({ a, b: null, w: null }))], randomInt);
   const rounds = [round0];
-  for (let m = matches0 / 2; m >= 1; m /= 2) rounds.push(Array.from({ length: m }, () => ({ a: null, b: null, w: null })));
-  const t = { v: 1, id: ts.toString(36), ts, saga, owners: [...owners], rule, n: list.length, size: p.size, rounds, champion: null, logged: false, played: 0 };
+  for (let m = p.size / 4; m >= 1; m /= 2) rounds.push(Array.from({ length: m }, () => ({ a: null, b: null, w: null })));
+  const t = { v: 1, id: ts.toString(36), ts, saga, owners: [...owners], rule, n: list.length, size: p.size, rounds, champion: null, logged: false, played: 0, log: [] };
   settleByes(t);
   return t;
 }
@@ -70,7 +76,24 @@ export function decide(rule, a, b, byId, randomInt) {
 
 // Premier tour qui n'est pas fini (index), ou -1 si le tournoi est terminé.
 export const currentRound = (t) => (t.champion != null ? -1 : t.rounds.findIndex((r) => r.some((m) => m.w == null)));
-export const isStarted = (t) => t.played > 0;
+export const isStarted = (t) => t.played > 0 || (t.log || []).length > 0;
+export const isReady = (m) => m.a != null && m.b != null && m.w == null;
+
+// Résultat entré à la main : l'utilisateur touche la carte gagnante d'un combat. Retourne true si c'est pris en compte.
+export function setResult(t, r, i, id) {
+  const m = t.rounds[r] && t.rounds[r][i];
+  if (!m || !isReady(m) || (id !== m.a && id !== m.b)) return false;
+  setWinner(t, r, i, id); (t.log = t.log || []).push({ r, i }); t.played++;
+  return true;
+}
+// Annule le dernier résultat entré (le plus récent est toujours sans suite : aucun combat suivant n'a pu être joué avant lui).
+export function undo(t) {
+  const last = (t.log || []).pop(); if (!last) return false;
+  const m = t.rounds[last.r][last.i]; m.w = null;
+  if (last.r + 1 < t.rounds.length) { const nx = t.rounds[last.r + 1][last.i >> 1]; if (last.i % 2 === 0) nx.a = null; else nx.b = null; } else t.champion = null;
+  t.played = Math.max(0, t.played - 1);
+  return true;
+}
 
 // Joue tous les combats du tour en cours. Retourne la liste des combats joués [{r,i}] (pour l'animation).
 export function playRound(t, byId, randomInt) {
@@ -78,7 +101,7 @@ export function playRound(t, byId, randomInt) {
   const done = [];
   t.rounds[r].forEach((m, i) => {
     if (m.w != null || m.a == null || m.b == null) return;
-    setWinner(t, r, i, decide(t.rule, m.a, m.b, byId, randomInt));
+    setWinner(t, r, i, decide(t.rule, m.a, m.b, byId, randomInt)); (t.log = t.log || []).push({ r, i });
     done.push({ r, i });
   });
   if (done.length) t.played++;
@@ -111,6 +134,7 @@ export function validate(t, byId) {
       if (!Array.isArray(t.rounds[r]) || t.rounds[r].length !== t.size / 2 ** (r + 1)) return null;
       for (const m of t.rounds[r]) for (const k of ['a', 'b', 'w']) if (m[k] != null && !byId.has(m[k])) return null;
     }
+    if (!Array.isArray(t.log)) t.log = [];
     return t;
   } catch { return null; }
 }
@@ -128,7 +152,8 @@ function ball(cx, cy, r, k, extra = '') {
   return `<g ${extra}><circle cx="${cx}" cy="${cy}" r="${r}" fill="url(#gBall)" stroke="#ffe27a" stroke-width="1"/>${stars.join('')}</g>`;
 }
 
-export function bracketSVG(t, byId, colorOf, fresh = new Map()) {
+export function bracketSVG(t, byId, colorOf, fresh = new Map(), layout = 'duel') {
+  if (layout === 'tenkaichi') return treeSVG(t, byId, colorOf, fresh);
   const R = t.rounds.length;
   const leaves = t.size / 2; // cartes dans une moitié, au tour 0
   const H = TOP + leaves * ROW + 28;
@@ -176,7 +201,7 @@ export function bracketSVG(t, byId, colorOf, fresh = new Map()) {
         }
         const c0 = byId.get(id), col = colorOf(c0.owner), cls = `nd${won ? ' won' : ''}${lost ? ' lost' : ''}${(won || lost) && fresh.has(key) ? ' fresh' : ''}${c === R - 1 ? ' fin' : ''}`;
         const img = c0.img ? `<image href="${esc(c0.img)}" x="${x0 + 3}" y="${y0 + 2}" width="${(NH - 4) * 0.72}" height="${NH - 4}" preserveAspectRatio="xMidYMid slice" clip-path="inset(0 round 3px)"/>` : '';
-        nodes.push(`<g class="${cls}" style="--c:${col};--d:${fresh.get(key) || 0}s"><title>${esc(c0.name)} · ${esc(c0.hp || '?')} PV</title><rect x="${x0}" y="${y0}" width="${NW}" height="${NH}" rx="9"/><rect class="own" x="${x0}" y="${y0 + 5}" width="3.5" height="${NH - 10}" rx="1.7"/>${img}<text x="${x0 + 3 + (NH - 4) * 0.72 + 6}" y="${y + 4}">${esc(short(c0.name, 15))}</text></g>`);
+        nodes.push(`<g class="${cls}" data-id="${id}" data-r="${c}" data-m="${s.mi}" style="--c:${col};--d:${fresh.get(key) || 0}s"><title>${esc(c0.name)} · ${esc(c0.hp || '?')} PV</title><rect x="${x0}" y="${y0}" width="${NW}" height="${NH}" rx="9"/><rect class="own" x="${x0}" y="${y0 + 5}" width="3.5" height="${NH - 10}" rx="1.7"/>${img}<text x="${x0 + 3 + (NH - 4) * 0.72 + 6}" y="${y + 4}">${esc(short(c0.name, 15))}</text></g>`);
       }
     }
   }
@@ -190,4 +215,42 @@ export function bracketSVG(t, byId, colorOf, fresh = new Map()) {
   const sky = Array.from({ length: Math.min(90, Math.round((W * H) / 26000)) }, (_, i) => { const x = (i * 7919) % W, y = (i * 104729) % H; return `<circle cx="${x}" cy="${y}" r="${(i % 3) * 0.5 + 0.6}" class="sk"/>`; }).join('');
   void out;
   return { W, H, svg: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="Tableau du tournoi">${defs}<g>${sky}</g>${heads.join('')}${lines.join('')}${nodes.join('')}${center}</svg>` };
+}
+
+
+// Schéma n°2 : « arbre Tenkaichi » — une planche de tournoi en bois, les cartes à gauche, le champion à droite sur l'estrade.
+// Les plaques grandissent à chaque tour : plus on avance, plus la carte est mise en valeur.
+function treeSVG(t, byId, colorOf, fresh) {
+  const R = t.rounds.length, n0 = t.size;
+  const TOPT = 70, RW = 26, GAPT = 38, PAD = 18;
+  const nw = (c) => 118 + 16 * c, nh = (c) => Math.min(22 + 7 * c, 50);
+  const xs = []; let x = PAD; for (let c = 0; c < R; c++) { xs[c] = x; x += nw(c) + GAPT; }
+  const stageW = 250, W = x + stageW - GAPT + PAD, H = TOPT + n0 * RW + 30;
+  const ys = [];
+  for (let c = 0; c < R; c++) {
+    const n = n0 / 2 ** c;
+    ys[c] = Array.from({ length: n }, (_, k) => (c === 0 ? TOPT + k * RW + RW / 2 : (ys[c - 1][2 * k] + ys[c - 1][2 * k + 1]) / 2));
+  }
+  const midY = (TOPT + n0 * RW / 2) , lines = [], nodes = [], heads = [];
+  for (let c = 0; c < R; c++) {
+    heads.push(`<g transform="translate(${xs[c] + nw(c) / 2} 30)">${ball(0, 0, 11, R - c)}<text y="28" text-anchor="middle" class="rt">${esc(roundName(t.size / 2 ** c))}</text></g>`);
+    for (let k = 0; k < ys[c].length; k++) {
+      const m = t.rounds[c][k >> 1], who = k % 2 === 0 ? 'a' : 'b', id = m[who], y = ys[c][k], w = nw(c), h = nh(c), x0 = xs[c], y0 = y - h / 2;
+      const decided = m.w != null, won = decided && id != null && m.w === id, lost = decided && id != null && m.w !== id, key = `${c}:${k >> 1}`, fr = fresh.has(key) ? ' fresh' : '';
+      const x1 = x0 + w, nx = c < R - 1 ? xs[c + 1] : xs[R - 1] + nw(R - 1) + GAPT, ny = c < R - 1 ? ys[c + 1][k >> 1] : midY, mx = x1 + GAPT / 2;
+      lines.push(`<path d="M${x1} ${y.toFixed(1)}H${mx}V${ny.toFixed(1)}H${nx}" class="ln${won ? ' won' : ''}${won ? fr : ''}" style="--d:${fresh.get(key) || 0}s"/>`);
+      const isBye = c === 0 && who === 'b' && m.b == null && m.a != null;
+      if (id == null) { nodes.push(`<g class="pl empty"><rect x="${x0}" y="${y0}" width="${w}" height="${h}" rx="6"/><text x="${x0 + w / 2}" y="${y + 4}" text-anchor="middle" class="q">${isBye ? '✦ qualifié d\'office' : '?'}</text></g>`); continue; }
+      const cd = byId.get(id), col = colorOf(cd.owner), iw = Math.round(h * 0.72 * 5 / 7 * 1.35), fs = 10.5 + Math.min(c, 4) * 0.8;
+      const img = cd.img ? `<image href="${esc(cd.img)}" x="${x0 + 5}" y="${y0 + 2}" width="${iw}" height="${h - 4}" preserveAspectRatio="xMidYMid slice" clip-path="inset(0 round 3px)"/>` : '';
+      nodes.push(`<g class="pl${isReady(m) ? ' rdy' : ''}${won ? ' won' : ''}${lost ? ' lost' : ''}${won || lost ? fr : ''}" data-id="${id}" data-r="${c}" data-m="${k >> 1}" style="--c:${col};--d:${fresh.get(key) || 0}s"><title>${esc(cd.name)} · ${esc(cd.hp || '?')} PV</title><rect x="${x0}" y="${y0}" width="${w}" height="${h}" rx="6"/><rect class="own" x="${x0}" y="${y0}" width="${w}" height="3.5" rx="1.7"/>${img}<text x="${x0 + 10 + iw}" y="${y + 4}" font-size="${fs}">${esc(short(cd.name, Math.floor((w - iw - 14) / (fs * 0.55))))}</text></g>`);
+    }
+  }
+  const champ = t.champion != null ? byId.get(t.champion) : null, sx = xs[R - 1] + nw(R - 1) + GAPT, scx = sx + (stageW - GAPT) / 2;
+  const stage = `<g class="center"><rect x="${sx + 6}" y="${midY + 70}" width="${stageW - GAPT - 12}" height="16" rx="4" class="dais"/><rect x="${sx - 6 + 20}" y="${midY + 86}" width="${stageW - GAPT - 40}" height="12" rx="3" class="dais2"/>` + (champ
+    ? `<circle cx="${scx}" cy="${midY - 8}" r="82" class="aura on"/>${champ.img ? `<image href="${esc(champ.img)}" x="${scx - 42}" y="${midY - 68}" width="84" height="118" preserveAspectRatio="xMidYMid slice" clip-path="inset(0 round 8px)"/>` : ''}<rect x="${scx - 42}" y="${midY - 68}" width="84" height="118" rx="8" class="cf"/><text x="${scx}" y="${midY + 66}" text-anchor="middle" class="ct">👑 ${esc(short(champ.name, 16))}</text>`
+    : `<circle cx="${scx}" cy="${midY - 8}" r="62" class="aura"/><text x="${scx}" y="${midY + 6}" text-anchor="middle" class="trophy">🏆</text><text x="${scx}" y="${midY + 38}" text-anchor="middle" class="tt">CHAMPION</text>`) + '</g>';
+  const defs = `<defs><radialGradient id="gBall" cx="35%" cy="30%" r="80%"><stop offset="0" stop-color="#fffbe0"/><stop offset=".5" stop-color="#ffc933"/><stop offset="1" stop-color="#d86a00"/></radialGradient></defs>`;
+  const title = `<text x="${W / 2}" y="${H - 8}" text-anchor="middle" class="tkh">天下一武道会 · ARBRE TENKAICHI · ${esc(String(t.n))} COMBATTANTS</text>`;
+  return { W, H, svg: `<svg xmlns="http://www.w3.org/2000/svg" class="tk" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="Arbre Tenkaichi">${defs}<rect x="0" y="0" width="${W}" height="${H}" class="board"/>${heads.join('')}${lines.join('')}${nodes.join('')}${stage}${title}</svg>` };
 }
